@@ -20,8 +20,9 @@
     return text.indexOf('adminmodus') >= 0 || text.indexOf('admin') >= 0 || text.indexOf('sysadmin') >= 0 || text.indexOf('sysadm') >= 0 || text.indexOf(null) >= 0 || text.indexOf('true') >= 0 || text.indexOf('ja') >= 0;
   }
   function restStatus(st){ return /^(rest_hos_admin|restordre_admin|restordre|delvis_admin)$/.test(low(st)); }
-  function doneStatus(st){ return /^(admin_besvart|godkjent|besvart|levert|ferdig|mottatt|avsluttet|utlevert|fullfort|fullført|delvis_mottatt|arkivert)$/.test(low(st)); }
-  function doneForAdmin(r){ return doneStatus(r && r.status) && n(r && r.rest) <= 0; }
+  function doneStatus(st){ return /^(admin_besvart|godkjent|besvart|levert|ferdig|mottatt|avsluttet|utlevert|fullfort|fullført|delvis_mottatt|arkivert|lukket)$/.test(low(st)); }
+  function answeredStatus(st){ return /^(admin_besvart|rest_hos_admin|restordre_admin|restordre|delvis_admin|delvis_levert)$/.test(low(st)); }
+  function doneForAdmin(r){ return !!(r && (r.arkivert === true || r.lukket === true || r.lagt_pa_bil === true || r.ansatt_godkjent === true || doneStatus(r.status) || answeredStatus(r.status) || r.admin_svar_sendt === true)); }
   function activeForAdmin(r){ return !doneForAdmin(r); }
   function hide(el){ if(!el) return; el.hidden = true; el.style.display = 'none'; el.classList.add('skjult','hidden'); el.setAttribute('aria-hidden','true'); }
   function show(el){ if(!el) return; el.hidden = false; el.style.display = ''; el.style.visibility = 'visible'; el.classList.remove('skjult','hidden','modul-skjult'); el.removeAttribute('aria-hidden'); }
@@ -105,7 +106,7 @@
   async function loadRows(){
     var c = db();
     if (!c) throw new Error('Supabase er ikke lastet.');
-    var q = c.from('hand_bil_bestilling').select('*').order('opprettet', { ascending: false }).limit(800);
+    var q = c.from('hand_bil_bestilling').select('*').limit(800);
     var res = await q;
     if (res.error) throw res.error;
     return enrich(res.data || []);
@@ -131,7 +132,7 @@
         '<summary style="cursor:pointer;padding:12px;background:#172033;font-weight:700;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>'+esc(ansatt(f))+'</span><span>'+esc(bil(f))+' | '+esc(txt(f.opprettet||f.created_at).slice(0,16).replace('T',' '))+'</span></summary><div style="padding:12px">';
       lines.forEach(function(r){
         var erRest = restStatus(r.status) || (doneStatus(r.status) && n(r.rest) > 0);
-        var best = erRest ? Math.max(0, n(r.rest)) : Math.max(0, n(r.bestilt || r.antall || r.rest));
+        var best = Math.max(0, n(r.bestilt || r.antall || r.rest));
         html += '<div class="ril-line" data-id="'+esc(r.id)+'" data-old-levert="'+n(r.levert)+'" data-bil="'+esc(r.bil_id||'')+'" data-vare="'+esc(r.vare_id||'')+'" data-max="'+best+'" style="display:grid;grid-template-columns:minmax(220px,1fr) 80px 120px 90px;gap:10px;align-items:center;border-bottom:1px solid #273244;padding:8px 0">'+
           '<div style="font-weight:700;overflow-wrap:anywhere">'+esc(vare(r))+'</div><div style="text-align:right">'+best+'</div><input class="ril-approved" type="number" min="0" max="'+best+'" value="'+best+'" style="padding:8px;border-radius:8px"><div class="ril-rest" style="text-align:right;font-weight:700"></div></div>';
       });

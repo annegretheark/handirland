@@ -80,8 +80,10 @@
     }
 
     select.value = id;
-    select.disabled = true;
-    select.dataset.rilLåstTilAktivBil = "1";
+    // Vanlig bruker skal få foreslått egen/aktiv bil, men ikke låses.
+    // Da kan han bytte bil hvis han må fylle en annen bil.
+    select.disabled = false;
+    delete select.dataset.rilLåstTilAktivBil;
     window.aktivBilId = id;
     localStorage.setItem("aktivBilId", id);
     if (option && option.textContent) {
@@ -209,8 +211,9 @@
           window.aktivBilNavn = valgt.textContent || "";
           localStorage.setItem("aktivBilNavn", valgt.textContent || "");
         }
-        setTimeout(begrensBilValgTilAktivBil, 0);
+        // Ikke lås tilbake til standardbil etter manuell endring.
         if (typeof window.tegnFyllBilListe === "function") setTimeout(window.tegnFyllBilListe, 20);
+        if (typeof window.rilSkjulAndreBilerForVanligBruker === "function") setTimeout(window.rilSkjulAndreBilerForVanligBruker, 40);
       }
     }
   }, true);
@@ -395,7 +398,7 @@
     const cli = db();
     const bilId = valgtBilId();
     if (!cli || !bilId) return [];
-    let q = cli.from("hand_bil_bestilling").select("*").eq("bil_id", bilId).order("opprettet", { ascending: false });
+    let q = cli.from("hand_bil_bestilling").select("*").eq("bil_id", bilId);
     const res = await q;
     if (res.error) throw res.error;
     const ferdige = hentFerdigeBestillingIds();
@@ -544,7 +547,7 @@
       bruker_epost: payload.bruker_epost || window.innloggetEpost || localStorage.getItem("handInnloggetEpost") || localStorage.getItem("innloggetEpost") || null,
       bruker_navn: payload.bruker_navn || window.innloggetNavn || null,
       kommentar: payload.hentet_av ? ("Hentet av: " + payload.hentet_av) : null,
-      created_at: new Date().toISOString()
+      
     };
     const res = await safeInsert("hand_lager_bevegelse", [bevegelse]);
     if (res.error) console.warn("Lagerbevegelse ble ikke skrevet:", res.error.message || res.error);

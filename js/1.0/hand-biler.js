@@ -879,7 +879,7 @@ async function skrivLagerlogg(rad) {
       vare_id: rad && rad.vare_id ? rad.vare_id : null,
       antall: rad && rad.antall != null ? rad.antall : null,
       type: (rad && (rad.handling || rad.type)) || "lagerbevegelse",
-      created_at: new Date().toISOString(),
+      
       // Eierskap/loggvisning: disse brukes for at vanlig bruker bare skal se egne logglinjer.
       ansatt_id: (rad && rad.ansatt_id) || window.innloggetAnsattId || localStorage.getItem("innloggetAnsattId") || null,
       bruker_id: rad && rad.bruker_id ? rad.bruker_id : null,
@@ -914,14 +914,29 @@ function handErUuidVerdi(v) {
 
 function handRenBestillingRad(rad) {
   const out = {};
-  if (rad.firma_id) out.firma_id = rad.firma_id;
-  if (rad.ansatt_id) out.ansatt_id = rad.ansatt_id;
-  if (rad.bil_id !== undefined && rad.bil_id !== null && String(rad.bil_id) !== "") out.bil_id = rad.bil_id;
-  if (rad.vare_id !== undefined && rad.vare_id !== null && String(rad.vare_id) !== "") out.vare_id = rad.vare_id;
-  out.bestilt = Number(rad.bestilt || 0);
+  const copy = [
+    "firma_id", "ansatt_id", "bruker_id", "bil_id", "vare_id",
+    "bil_navn", "bilnavn", "varenr", "varenavn", "vare_navn",
+    "bruker_epost", "bruker_navn", "user_email", "opprettet_av",
+    "minimum_antall", "kommentar"
+  ];
+  copy.forEach(k => {
+    if (rad[k] !== undefined && rad[k] !== null && String(rad[k]) !== "") out[k] = rad[k];
+  });
+  out.bestilt = Number(rad.bestilt || rad.antall || 0);
+  out.antall = Number(rad.antall || rad.bestilt || 0);
   out.levert = Number(rad.levert || 0);
-  out.rest = Number(rad.rest || 0);
+  out.godkjent = Number(rad.godkjent || 0);
+  out.rest = Number(rad.rest || out.bestilt || 0);
+  out.mottatt = Number(rad.mottatt || 0);
   out.status = rad.status || "venter";
+  out.admin_godkjent = false;
+  out.admin_svar_sendt = false;
+  out.ansatt_godkjent = false;
+  out.lagt_pa_bil = false;
+  out.arkivert = false;
+  out.lukket = false;
+  out.opprettet = new Date().toISOString();
   return out;
 }
 

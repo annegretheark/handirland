@@ -900,14 +900,29 @@ function handErUuidVerdi(v) {
 
 function handRenBestillingRad(rad) {
   const out = {};
-  if (rad.firma_id) out.firma_id = rad.firma_id;
-  if (rad.ansatt_id) out.ansatt_id = rad.ansatt_id;
-  if (rad.bil_id !== undefined && rad.bil_id !== null && String(rad.bil_id) !== "") out.bil_id = rad.bil_id;
-  if (rad.vare_id !== undefined && rad.vare_id !== null && String(rad.vare_id) !== "") out.vare_id = rad.vare_id;
-  out.bestilt = Number(rad.bestilt || 0);
+  const copy = [
+    "firma_id", "ansatt_id", "bruker_id", "bil_id", "vare_id",
+    "bil_navn", "bilnavn", "varenr", "varenavn", "vare_navn",
+    "bruker_epost", "bruker_navn", "user_email", "opprettet_av",
+    "minimum_antall", "kommentar"
+  ];
+  copy.forEach(k => {
+    if (rad[k] !== undefined && rad[k] !== null && String(rad[k]) !== "") out[k] = rad[k];
+  });
+  out.bestilt = Number(rad.bestilt || rad.antall || 0);
+  out.antall = Number(rad.antall || rad.bestilt || 0);
   out.levert = Number(rad.levert || 0);
-  out.rest = Number(rad.rest || 0);
+  out.godkjent = Number(rad.godkjent || 0);
+  out.rest = Number(rad.rest || out.bestilt || 0);
+  out.mottatt = Number(rad.mottatt || 0);
   out.status = rad.status || "venter";
+  out.admin_godkjent = false;
+  out.admin_svar_sendt = false;
+  out.ansatt_godkjent = false;
+  out.lagt_pa_bil = false;
+  out.arkivert = false;
+  out.lukket = false;
+  out.opprettet = new Date().toISOString();
   return out;
 }
 
@@ -1004,6 +1019,13 @@ async function opprettBilLagerBestillingListe() {
       firma_id: firmaId || null,
       bil_id: bilId,
       vare_id: r.vareId,
+      varenr: vare.varenr || vare.vare_nr || null,
+      varenavn: vare.navn || vare.varenavn || vare.beskrivelse || null,
+      bil_navn: (typeof hentBilFraId === "function" && hentBilFraId(bilId) ? (hentBilFraId(bilId).navn || hentBilFraId(bilId).bilnavn || hentBilFraId(bilId).regnr) : null),
+      bruker_epost: window.innloggetEpost || window.handInnloggetEpost || localStorage.getItem("handInnloggetEpost") || localStorage.getItem("innloggetEpost") || null,
+      bruker_navn: window.innloggetNavn || window.innloggetAnsattNavn || localStorage.getItem("handInnloggetNavn") || localStorage.getItem("innloggetNavn") || null,
+      opprettet_av: window.innloggetEpost || window.handInnloggetEpost || localStorage.getItem("handInnloggetEpost") || localStorage.getItem("innloggetEpost") || null,
+      minimum_antall: r.minimum || 0,
       bestilt: r.antall,
       levert: 0,
       rest: r.antall,
@@ -2827,426 +2849,7 @@ window.kobleBilLagerListeKnappRobust = kobleBilLagerListeKnappRobust;
   }, true);
 })();
 
-/* RIL ENDELIG BILLISTE FIX 20260701
-   Viser ren liste over biler uansett om hand_bil eller bare bil-lager er lastet.
-   Klikk på bil viser kun varer for valgt bil.
-*/
-(function () {
-  "use strict";
 
-  function el(id) { return document.getElementById(id); }
-  function esc(v) {
-    return String(v ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#039;");
-  }
-  function bilIdValgt() {
-    return el("bilLagerBilValg")?.value || localStorage.getItem("aktivBilId") || window.aktivBilId || "";
-  }
-  function bilNavnRen(bil) {
-    if (!bil) return "Bil";
-    return bil.navn || bil.name || bil.bilnavn || bil.bil_navn || "Bil";
-  }
-  function bilRegRen(bil) {
-    if (!bil) return "";
-    return bil.regnr || bil.registreringsnummer || bil.reg || "";
-  }
-  function ansattNavnRen(a) {
-    return a?.navn || a?.fullt_navn || a?.name || a?.epost || a?.email || "Uten navn";
-  }
-  function ansattForBilRen(bilId) {
-    const ansatte = Array.isArray(window.ansatte) ? window.ansatte : [];
-    const navn = ansatte
-      .filter(a => String(a.standard_bil_id || "") === String(bilId || ""))
-      .map(ansattNavnRen)
-      .filter(Boolean);
-    return navn.length ? navn.join(", ") : "Ikke tildelt";
-  }
-  function bilTekstRen(bil) {
-    const navn = bilNavnRen(bil);
-    const reg = bilRegRen(bil);
-    return reg ? navn + " - " + reg : navn;
-  }
-
-  function sikreBilListeBoks() {
-    let boks = el("bilListe");
-    if (!boks) {
-      boks = document.createElement("div");
-      boks.id = "bilListe";
-    }
-
-    const side = el("bilerSide") || document.body;
-    const hr = side.querySelector("hr");
-    if (hr && boks.parentNode !== side) {
-      side.insertBefore(boks, hr);
-    } else if (hr && boks.nextElementSibling !== hr) {
-      side.insertBefore(boks, hr);
-    } else if (!boks.parentNode) {
-      const melding = el("bilMelding");
-      if (melding && melding.parentNode) melding.after(boks);
-      else side.prepend(boks);
-    }
-
-    boks.style.display = "block";
-    boks.style.visibility = "visible";
-    boks.hidden = false;
-    return boks;
-  }
-
-  function hentBilerFraAltSomFinnes() {
-    const map = new Map();
-
-    const leggTil = function (bil, idFallback) {
-      if (!bil && !idFallback) return;
-      const id = String(bil?.id || bil?.bil_id || idFallback || "");
-      if (!id) return;
-      if (!map.has(id)) {
-        map.set(id, {
-          id,
-          navn: bilNavnRen(bil),
-          regnr: bilRegRen(bil),
-          original: bil || {}
-        });
-      } else {
-        const gammel = map.get(id);
-        if ((!gammel.navn || gammel.navn === "Bil") && bilNavnRen(bil)) gammel.navn = bilNavnRen(bil);
-        if (!gammel.regnr && bilRegRen(bil)) gammel.regnr = bilRegRen(bil);
-      }
-    };
-
-    (Array.isArray(window.biler) ? window.biler : []).forEach(b => leggTil(b));
-    try { if (Array.isArray(biler)) biler.forEach(b => leggTil(b)); } catch (_) {}
-
-    const lager = Array.isArray(window.bilLager) ? window.bilLager : (function () { try { return Array.isArray(bilLager) ? bilLager : []; } catch (_) { return []; } })();
-    lager.forEach(rad => {
-      if (rad?.biler) leggTil(rad.biler, rad.bil_id);
-      else if (rad?.bil_id) leggTil({ id: rad.bil_id, navn: rad.bil_navn || "Bil", regnr: rad.bil_regnr || "" }, rad.bil_id);
-    });
-
-    return Array.from(map.values()).sort((a, b) => String(a.navn).localeCompare(String(b.navn), "no"));
-  }
-
-  function tegnRenBillisteEndelig() {
-    const boks = sikreBilListeBoks();
-    const bilerListe = hentBilerFraAltSomFinnes();
-
-    if (!bilerListe.length) {
-      boks.innerHTML = `
-        <div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;">
-          <h3 style="margin-top:0;">Eksisterende biler</h3>
-          <p>Ingen biler funnet ennå. Hvis dropdownen har biler, trykk Ctrl+F5.</p>
-        </div>`;
-      return;
-    }
-
-    boks.innerHTML = `
-      <div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px; overflow-x:auto;">
-        <h3 style="margin-top:0;">Eksisterende biler</h3>
-        <p class="info">Klikk på en bil for å se varer på den bilen.</p>
-        <table class="bil-tabell" style="width:100%; border-collapse:collapse;">
-          <thead>
-            <tr>
-              <th style="text-align:left; padding:6px;">Bil</th>
-              <th style="text-align:left; padding:6px;">Regnr</th>
-              <th style="text-align:left; padding:6px;">Tildelt ansatt</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${bilerListe.map(bil => {
-              const aktiv = String(bil.id) === String(bilIdValgt());
-              return `<tr class="ril-bil-liste-rad" data-bil-id="${esc(bil.id)}" style="cursor:pointer; ${aktiv ? 'outline:2px solid #22c55e; background:rgba(34,197,94,.12);' : ''}">
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12); font-weight:bold;">${esc(bil.navn || "Bil")}</td>
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(bil.regnr || "")}</td>
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(ansattForBilRen(bil.id))}</td>
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>`;
-  }
-
-  function velgBilOgVisVarer(id) {
-    if (!id) return;
-    localStorage.setItem("aktivBilId", String(id));
-    window.aktivBilId = String(id);
-
-    const bil = hentBilerFraAltSomFinnes().find(b => String(b.id) === String(id));
-    if (bil) localStorage.setItem("aktivBilNavn", bilTekstRen(bil));
-
-    ["bilLagerBilValg", "bilValg", "lagerBilValg"].forEach(selectId => {
-      const s = el(selectId);
-      if (!s) return;
-      if (Array.from(s.options || []).some(o => String(o.value) === String(id))) s.value = String(id);
-    });
-
-    tegnRenBillisteEndelig();
-    if (typeof window.tegnBilLager === "function") window.tegnBilLager();
-    if (typeof window.tegnFyllBilListe === "function") window.tegnFyllBilListe();
-
-    const varer = el("bilLagerListe");
-    if (varer) varer.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  const gammelTegnBilLager = window.tegnBilLager || (typeof tegnBilLager === "function" ? tegnBilLager : null);
-  function tegnKunValgtBilLager() {
-    const valgt = bilIdValgt();
-    const e = el("bilLagerListe");
-    if (!e) return;
-    if (!valgt) {
-      e.innerHTML = '<p class="info">Klikk på en bil i listen over for å se varer på bilen.</p>';
-      return;
-    }
-    if (typeof gammelTegnBilLager === "function") {
-      gammelTegnBilLager();
-      return;
-    }
-  }
-
-  window.tegnBiler = tegnRenBillisteEndelig;
-  window.rilTegnRenBillisteEndelig = tegnRenBillisteEndelig;
-  window.rilVelgBilOgVisVarer = velgBilOgVisVarer;
-  window.tegnBilLager = tegnKunValgtBilLager;
-  try { tegnBiler = tegnRenBillisteEndelig; } catch (_) {}
-  try { tegnBilLager = tegnKunValgtBilLager; } catch (_) {}
-
-  document.addEventListener("click", function (event) {
-    const rad = event.target && event.target.closest && event.target.closest(".ril-bil-liste-rad");
-    if (!rad) return;
-    event.preventDefault();
-    event.stopPropagation();
-    velgBilOgVisVarer(rad.dataset.bilId);
-  }, true);
-
-  document.addEventListener("change", function (event) {
-    if (event.target && event.target.id === "bilLagerBilValg") {
-      setTimeout(tegnRenBillisteEndelig, 50);
-      setTimeout(tegnKunValgtBilLager, 60);
-    }
-  }, true);
-
-  document.addEventListener("DOMContentLoaded", function () {
-    setTimeout(tegnRenBillisteEndelig, 100);
-    setTimeout(tegnKunValgtBilLager, 150);
-    setTimeout(tegnRenBillisteEndelig, 800);
-    setTimeout(tegnKunValgtBilLager, 900);
-  });
-  window.addEventListener("load", function () {
-    setTimeout(tegnRenBillisteEndelig, 100);
-    setTimeout(tegnKunValgtBilLager, 150);
-    setTimeout(tegnRenBillisteEndelig, 1000);
-    setTimeout(tegnKunValgtBilLager, 1100);
-    setTimeout(tegnRenBillisteEndelig, 2500);
-    setTimeout(tegnKunValgtBilLager, 2600);
-  });
-})();
+/* RIL 20260705: Fjernet gammel ENDELIG BILLISTE FIX som overstyrte tegnBilLager og ga blinking/manglende lagerlogg. */
 
 
-/* RIL FINAL 20260701: Synlig billiste uavhengig av bil-lager/lagerlogg.
-   Viser én rad per bil: Bil, Regnr og Tildelt ansatt. Klikk velger bilen og viser varer for valgt bil.
-*/
-(function () {
-  "use strict";
-
-  function el(id) { return document.getElementById(id); }
-  function esc(v) {
-    return String(v ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#039;");
-  }
-  function carName(b) { return b?.navn || b?.name || b?.bilnavn || b?.bil_navn || "Bil"; }
-  function carReg(b) { return b?.regnr || b?.registreringsnummer || b?.reg || ""; }
-  function empName(a) { return a?.navn || a?.fullt_navn || a?.name || a?.epost || a?.email || "Uten navn"; }
-
-  function ensureBox() {
-    let box = el("rilSynligBilRegisterListe");
-    if (!box) {
-      box = document.createElement("div");
-      box.id = "rilSynligBilRegisterListe";
-    }
-
-    const side = el("bilerSide") || document.body;
-    const bilMelding = el("bilMelding");
-    const gammelBilListe = el("bilListe");
-    const hr = side.querySelector("hr");
-
-    if (gammelBilListe && gammelBilListe.parentNode) {
-      gammelBilListe.replaceWith(box);
-    } else if (hr && hr.parentNode) {
-      hr.parentNode.insertBefore(box, hr);
-    } else if (bilMelding && bilMelding.parentNode) {
-      bilMelding.after(box);
-    } else if (!box.parentNode) {
-      side.prepend(box);
-    }
-
-    box.style.display = "block";
-    box.style.visibility = "visible";
-    box.hidden = false;
-    return box;
-  }
-
-  async function getFirmaIdSafe() {
-    try {
-      if (typeof window.hentInnloggetFirmaIdForBiler === "function") return await window.hentInnloggetFirmaIdForBiler();
-    } catch (_) {}
-    return window.aktivFirmaId || window.handFirmaId || localStorage.getItem("aktivFirmaId") || localStorage.getItem("handFirmaId") || localStorage.getItem("firma_id") || localStorage.getItem("firmaId") || "";
-  }
-
-  function fromSelectCars() {
-    const s = el("bilLagerBilValg") || el("bilValg") || el("lagerBilValg");
-    if (!s) return [];
-    return Array.from(s.options || [])
-      .filter(o => o.value)
-      .map(o => {
-        const txt = (o.textContent || "").trim();
-        const parts = txt.split(" - ");
-        return { id: o.value, navn: parts[0] || txt || "Bil", regnr: parts.slice(1).join(" - ") || "" };
-      });
-  }
-
-  async function loadCarsAndEmployees() {
-    let cars = Array.isArray(window.biler) ? window.biler.slice() : [];
-    let employees = Array.isArray(window.ansatte) ? window.ansatte.slice() : [];
-
-    if (window.supabaseClient) {
-      const firmaId = await getFirmaIdSafe();
-      try {
-        let q = supabaseClient.from("hand_bil").select("id,navn,name,bilnavn,regnr,registreringsnummer,aktiv,firma_id");
-        if (firmaId) q = q.eq("firma_id", firmaId);
-        const r = await q.order("navn", { ascending: true });
-        if (!r.error && Array.isArray(r.data) && r.data.length) cars = r.data;
-      } catch (e) { console.warn("Kunne ikke hente hand_bil til synlig billiste", e); }
-
-      try {
-        let q = supabaseClient.from("hand_ansatt").select("id,navn,fullt_navn,name,epost,email,standard_bil_id,firma_id");
-        if (firmaId) q = q.eq("firma_id", firmaId);
-        const r = await q;
-        if (!r.error && Array.isArray(r.data)) employees = r.data;
-      } catch (e) { console.warn("Kunne ikke hente hand_ansatt til synlig billiste", e); }
-    }
-
-    if (!cars.length) cars = fromSelectCars();
-
-    const map = new Map();
-    cars.forEach(c => {
-      const id = String(c?.id || c?.bil_id || "");
-      if (!id || map.has(id)) return;
-      map.set(id, { id, navn: carName(c), regnr: carReg(c), aktiv: c?.aktiv });
-    });
-    fromSelectCars().forEach(c => {
-      if (!map.has(String(c.id))) map.set(String(c.id), c);
-    });
-
-    return { cars: Array.from(map.values()), employees };
-  }
-
-  function employeeForCar(employees, carId) {
-    const names = (employees || [])
-      .filter(a => String(a.standard_bil_id || "") === String(carId || ""))
-      .map(empName)
-      .filter(Boolean);
-    return names.length ? names.join(", ") : "Ikke tildelt";
-  }
-
-  async function renderVisibleCarList() {
-    const box = ensureBox();
-    box.innerHTML = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Eksisterende biler og tildelt ansatt</h3><p>Laster biler...</p></div>';
-
-    const { cars, employees } = await loadCarsAndEmployees();
-    const activeId = el("bilLagerBilValg")?.value || localStorage.getItem("aktivBilId") || window.aktivBilId || "";
-
-    if (!cars.length) {
-      box.innerHTML = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Eksisterende biler og tildelt ansatt</h3><p>Ingen biler funnet. Dropdownen er også tom.</p></div>';
-      return;
-    }
-
-    box.innerHTML = `
-      <div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px; overflow-x:auto;">
-        <h3 style="margin-top:0;">Eksisterende biler og tildelt ansatt</h3>
-        <p class="info">Klikk på en bil for å se varer på bilen.</p>
-        <table class="bil-tabell" style="width:100%; border-collapse:collapse;">
-          <thead>
-            <tr>
-              <th style="text-align:left; padding:6px;">Bil</th>
-              <th style="text-align:left; padding:6px;">Regnr</th>
-              <th style="text-align:left; padding:6px;">Tildelt ansatt</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${cars.map(car => {
-              const selected = String(car.id) === String(activeId);
-              return `<tr class="ril-synlig-bilrad" data-bil-id="${esc(car.id)}" style="cursor:pointer;${selected ? 'background:rgba(34,197,94,.14); outline:2px solid rgba(34,197,94,.6);' : ''}">
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12); font-weight:bold;">${esc(car.navn || "Bil")}</td>
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(car.regnr || "")}</td>
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(employeeForCar(employees, car.id))}</td>
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>`;
-  }
-
-  function selectCar(carId) {
-    if (!carId) return;
-    localStorage.setItem("aktivBilId", String(carId));
-    window.aktivBilId = String(carId);
-
-    ["bilLagerBilValg", "bilValg", "lagerBilValg"].forEach(id => {
-      const s = el(id);
-      if (s && Array.from(s.options || []).some(o => String(o.value) === String(carId))) {
-        s.value = String(carId);
-        if (s.selectedOptions && s.selectedOptions[0]) localStorage.setItem("aktivBilNavn", s.selectedOptions[0].textContent || "");
-      }
-    });
-
-    if (typeof window.tegnBilLager === "function") { try { window.tegnBilLager(); } catch (e) { console.warn(e); } }
-    if (typeof window.tegnFyllBilListe === "function") { try { window.tegnFyllBilListe(); } catch (e) { console.warn(e); } }
-    renderVisibleCarList();
-  }
-
-  document.addEventListener("click", function (event) {
-    const row = event.target && event.target.closest && event.target.closest(".ril-synlig-bilrad");
-    if (!row) return;
-    event.preventDefault();
-    event.stopPropagation();
-    selectCar(row.dataset.bilId);
-  }, true);
-
-  document.addEventListener("change", function (event) {
-    if (event.target && ["bilLagerBilValg", "bilValg", "lagerBilValg"].includes(event.target.id)) {
-      setTimeout(renderVisibleCarList, 50);
-    }
-  }, true);
-
-  const oldLast = window.lastBilerOgBilLager;
-  if (typeof oldLast === "function" && !oldLast.rilVisibleCarListWrapped) {
-    window.lastBilerOgBilLager = async function () {
-      const result = await oldLast.apply(this, arguments);
-      setTimeout(renderVisibleCarList, 50);
-      setTimeout(renderVisibleCarList, 500);
-      return result;
-    };
-    window.lastBilerOgBilLager.rilVisibleCarListWrapped = true;
-  }
-
-  window.rilRenderVisibleCarList = renderVisibleCarList;
-  window.rilSelectCarFromVisibleList = selectCar;
-
-  document.addEventListener("DOMContentLoaded", function () {
-    setTimeout(renderVisibleCarList, 200);
-    setTimeout(renderVisibleCarList, 1000);
-    setTimeout(renderVisibleCarList, 2500);
-  });
-  window.addEventListener("load", function () {
-    setTimeout(renderVisibleCarList, 200);
-    setTimeout(renderVisibleCarList, 1000);
-    setTimeout(renderVisibleCarList, 2500);
-    setTimeout(renderVisibleCarList, 5000);
-  });
-})();
