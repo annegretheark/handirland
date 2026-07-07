@@ -199,3 +199,181 @@
   document.addEventListener('handPartialerLastet', function(){ start(); setTimeout(start,300); });
   window.addEventListener('load', function(){ start(); setTimeout(start,500); });
 })();
+
+
+// SysAdm: Rettilomma appfakturaoversikt for Håndverker
+(function(){
+  'use strict';
+  window.__HAND_SYSADM_APPFAKTURA_OVERSIKT_V2 = true;
+
+  function $(id){ return document.getElementById(id); }
+  function txt(v){ return String(v == null ? '' : v); }
+  function low(v){ return txt(v).trim().toLowerCase(); }
+  function esc(v){ return txt(v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function num(v){ var n=Number(v || 0); return isFinite(n) ? n : 0; }
+  function kr(v){ try{ return new Intl.NumberFormat('nb-NO',{minimumFractionDigits:2,maximumFractionDigits:2}).format(num(v))+' kr'; }catch(e){ return num(v).toFixed(2)+' kr'; } }
+  function show(el){ if(!el) return; el.hidden=false; el.classList.remove('skjult','hidden','modul-skjult'); el.style.display=''; el.style.visibility='visible'; el.removeAttribute('aria-hidden'); }
+  function hide(el){ if(!el) return; el.hidden=true; el.classList.add('skjult','hidden'); el.style.display='none'; el.setAttribute('aria-hidden','true'); }
+  function setStatus(message, isError){ var e=$('handSysadmAppFakturaStatus'); if(e){ e.textContent=message||''; e.style.color=isError?'#fca5a5':'#86efac'; } }
+  function isSysadm(){
+    var r=low(window.handRolle || window.rolle || localStorage.getItem('handRolle') || localStorage.getItem('rolle'));
+    return window.erSystemadmin === true || window.handErGlobalSysadm === true || r==='sysadm' || r==='sysadmin' || r==='systemadmin';
+  }
+  function apiUrl(){
+    var base=txt(window.SUPABASE_URL || (window.APP_CONFIG && window.APP_CONFIG.SUPABASE_URL)).replace(/\/$/, '');
+    if(!base) base='https://amsmdvjdmfvreueixsbv.supabase.co';
+    return base + '/functions/v1/daglig-hand-appfaktura';
+  }
+  async function callEdge(action, extra){
+    var res = await fetch(apiUrl(), {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify(Object.assign({ action: action }, extra || {}))
+    });
+    var data=null;
+    try{ data=await res.json(); }catch(e){ data={ ok:false, error: await res.text().catch(function(){return '';}) }; }
+    if(!res.ok || data.ok===false) throw new Error(data && data.error ? data.error : ('HTTP '+res.status));
+    return data;
+  }
+  function firmaNavn(f){ return txt(f && (f.navn || f.firmanavn || f.firma_navn || f.kundenavn)); }
+  function firmaEpost(f){ return txt(f && (f.epost || f.email)); }
+  function firmaStatus(f){ return txt(f && (f.abonnement_status || f.status)); }
+  function invoiceUrl(f){ return txt(f && (f.pdf_url || f.file_url)); }
+  function invoiceDate(f){ return txt(f && (f.fakturadato || f.created_at || '')).slice(0,10); }
+  function dateTxt(v){ return txt(v).slice(0,10); }
+  function isGreknuts(f){
+    var e=low(f && (f.epost || f.email));
+    var n=low(f && f.navn);
+    return e === 'greknuts@online.no' || e.indexOf('greknuts@online.no') === 0 || n.indexOf('rettilomma handverker app') >= 0 || n.indexOf('greknuts') >= 0;
+  }
+  function daysLeftFromFirma(f){
+    if(!f) return '';
+    if(f.gratis_dager_igjen !== undefined && f.gratis_dager_igjen !== null) return f.gratis_dager_igjen;
+    var end=txt(f.trial_end).slice(0,10);
+    if(!end) return '';
+    var today=new Date(); today.setHours(0,0,0,0);
+    var d=new Date(end+'T00:00:00');
+    if(isNaN(d.getTime())) return '';
+    return Math.max(0, Math.ceil((d.getTime()-today.getTime())/86400000));
+  }
+  function makeCard(label, value){ return '<div style="padding:10px;border:1px solid #334155;border-radius:10px;background:#0f172a"><div style="opacity:.75;font-size:12px">'+esc(label)+'</div><div style="font-size:20px;font-weight:700">'+esc(value)+'</div></div>'; }
+
+  var state={ invoices:[], firmaById:{}, rows:[], brukerAntall:{}, beregnetPris:{}, prisregel:{ base_eks_mva:400, inkluderte_brukere:3, ekstra_bruker_pris:75, mva_sats:25 } };
+
+  async function loadData(){
+    if(!isSysadm()){ setStatus('Bare SysAdm kan se Rettilomma appfakturaoversikt.', true); return; }
+    setStatus('Henter Rettilomma appfakturaer via Edge Function...', false);
+    var list=$('handSysadmAppFakturaListe'); if(list) list.innerHTML='<div class="info">Henter data...</div>';
+    try{
+      var data = await callEdge('oversikt');
+      state.firmaById = {};
+      (data.firmaer || []).forEach(function(f){ if(f && f.id) state.firmaById[String(f.id)] = f; });
+      state.invoices = data.fakturaer || [];
+      state.brukerAntall = data.bruker_antall || {};
+      state.beregnetPris = data.beregnet_pris_eks_mva || {};
+      if(data.prisregel) state.prisregel=data.prisregel;
+      buildRows(); render();
+      setStatus('Fakturaoversikt oppdatert.', false);
+    }catch(e){
+      setStatus('Kunne ikke hente fakturaoversikt via Edge Function: '+(e && e.message ? e.message : e), true);
+      if(list) list.innerHTML='<div class="melding">Kunne ikke hente fakturaoversikt. Kontroller at Edge Function er deployet, SQL-tabellen finnes, og at funksjonen har CORS.</div>';
+    }
+  }
+
+  async function runBilling(){
+    if(!confirm('Kjøre daglig fakturering nå? Greknuts/systemfirma faktureres ikke.')) return;
+    setStatus('Kjører fakturering...', false);
+    try{
+      var data=await callEdge('daily');
+      setStatus('Fakturering ferdig. Opprettet: '+(data.created_count||0)+', hoppet over: '+(data.skipped_count||0)+'.', false);
+      await loadData();
+    }catch(e){ setStatus('Kunne ikke kjøre fakturering: '+(e && e.message ? e.message : e), true); }
+  }
+
+  function buildRows(){
+    state.rows = (state.invoices || []).map(function(inv){
+      var firma = state.firmaById[String(inv.firma_id || '')] || {};
+      var bc = inv.fakturerbare_brukere ?? inv.bruker_antall ?? state.brukerAntall[String(inv.firma_id || '')] ?? '';
+      return {
+        inv: inv,
+        firma: firma,
+        navn: firmaNavn(firma) || txt(inv.kunde_navn),
+        epost: firmaEpost(firma) || txt(inv.kunde_epost),
+        statusFirma: isGreknuts(firma) ? 'Faktureres ikke' : firmaStatus(firma),
+        gratis: (inv.gratis_dager_igjen !== null && inv.gratis_dager_igjen !== undefined) ? inv.gratis_dager_igjen : daysLeftFromFirma(firma),
+        trialEnd: dateTxt(inv.trial_end || firma.trial_end),
+        brukere: bc,
+        beregnetPris: state.beregnetPris[String(inv.firma_id || '')],
+        url: invoiceUrl(inv)
+      };
+    });
+  }
+
+  function filteredRows(){
+    var q=low($('handSysadmAppFakturaSok') && $('handSysadmAppFakturaSok').value);
+    var st=low($('handSysadmAppFakturaStatusFilter') && $('handSysadmAppFakturaStatusFilter').value);
+    return state.rows.filter(function(r){
+      var inv=r.inv || {};
+      if(st && low(inv.status) !== st) return false;
+      if(!q) return true;
+      var hay=[r.navn,r.epost,inv.fakturanr,inv.fakturaperiode,inv.status,r.statusFirma,inv.tekst,r.brukere].map(low).join(' ');
+      return hay.indexOf(q) >= 0;
+    });
+  }
+
+  function renderSummary(rows){
+    var e=$('handSysadmAppFakturaSummary'); if(!e) return;
+    var total=rows.reduce(function(sum,r){ return sum + num(r.inv && r.inv.total_inkl_mva); },0);
+    var gratis=rows.filter(function(r){ return num(r.inv && r.inv.total_inkl_mva)===0; }).length;
+    var betal=rows.filter(function(r){ return num(r.inv && r.inv.total_inkl_mva)>0; }).length;
+    var firma={}; rows.forEach(function(r){ var id=txt(r.inv && r.inv.firma_id) || r.epost || r.navn; if(id) firma[id]=true; });
+    var brukere=rows.reduce(function(sum,r){ return sum + num(r.brukere); },0);
+    e.innerHTML = makeCard('Firma i oversikt', Object.keys(firma).length) + makeCard('Fakturaer', rows.length) + makeCard('Fakturerbare brukere', brukere) + makeCard('0 kr / prøveperiode', gratis) + makeCard('Betalbare fakturaer', betal) + makeCard('Sum inkl. mva', kr(total));
+  }
+
+  function render(){
+    var list=$('handSysadmAppFakturaListe'); if(!list) return;
+    var rows=filteredRows(); renderSummary(rows);
+    if(!rows.length){ list.innerHTML='<div class="melding">Ingen appfakturaer funnet. Bruk knappen «Kjør fakturering nå» hvis fakturering ikke er kjørt.</div>'; return; }
+    var pr=state.prisregel || {};
+    var info='<div class="info" style="margin:8px 0;">Prisregel: '+kr(pr.base_eks_mva||400)+' eks. mva inkluderer '+esc(pr.inkluderte_brukere||3)+' brukere. '+kr(pr.ekstra_bruker_pris||75)+' eks. mva per ekstra fakturerbar bruker. Brukere som starter med <b>test-</b> telles ikke. Greknuts/systemfirma faktureres ikke.</div>';
+    list.innerHTML = info+'<table style="width:100%; border-collapse:collapse; min-width:1180px;">'+
+      '<thead><tr style="text-align:left; border-bottom:1px solid #334155;">'+
+      '<th style="padding:8px;">Firma</th><th style="padding:8px;">E-post</th><th style="padding:8px;">Antall brukere</th><th style="padding:8px;">Abonnement</th><th style="padding:8px;">Gratis dager</th><th style="padding:8px;">Trial til</th><th style="padding:8px;">Fakturanr</th><th style="padding:8px;">Dato</th><th style="padding:8px;">Periode</th><th style="padding:8px;">Eks. mva</th><th style="padding:8px;">Beløp</th><th style="padding:8px;">Status</th><th style="padding:8px;">PDF</th></tr></thead><tbody>'+ rows.map(function(r,idx){
+        var inv=r.inv || {}, url=r.url;
+        var rowAttr = url ? ' data-hand-appfaktura-preview-row="'+idx+'" title="Klikk for å forhåndsvise faktura" style="border-bottom:1px solid #1f2937; cursor:pointer;"' : ' style="border-bottom:1px solid #1f2937;"';
+        return '<tr'+rowAttr+'>'+ 
+          '<td style="padding:8px; font-weight:700;">'+esc(r.navn || '(uten navn)')+'</td>'+ '<td style="padding:8px;">'+esc(r.epost)+'</td>'+ '<td style="padding:8px; font-weight:700;">'+esc(r.brukere === '' ? '-' : r.brukere)+'</td>'+ '<td style="padding:8px;">'+esc(r.statusFirma || '')+'</td>'+ '<td style="padding:8px;">'+esc(r.gratis === '' ? '-' : r.gratis)+'</td>'+ '<td style="padding:8px;">'+esc(r.trialEnd || '-')+'</td>'+ '<td style="padding:8px;">'+esc(inv.fakturanr || '')+'</td>'+ '<td style="padding:8px;">'+esc(invoiceDate(inv))+'</td>'+ '<td style="padding:8px;">'+esc(inv.fakturaperiode || '')+'</td>'+ '<td style="padding:8px;">'+esc(kr(inv.belop_eks_mva))+'</td>'+ '<td style="padding:8px;">'+esc(kr(inv.total_inkl_mva))+'</td>'+ '<td style="padding:8px;">'+esc(inv.status || '')+'</td>'+ '<td style="padding:8px;">'+(url ? '<button type="button" data-hand-appfaktura-preview="'+idx+'">Forhåndsvis</button>' : '<span style="opacity:.6">Ingen PDF</span>')+'</td>'+ '</tr>';
+      }).join('')+'</tbody></table>';
+  }
+
+  function openPreview(index){
+    var rows=filteredRows(); var r=rows[Number(index)];
+    if(!r || !r.url){ setStatus('Fant ikke PDF for valgt faktura.', true); return; }
+    var p=$('handSysadmAppFakturaPreview'), frame=$('handSysadmAppFakturaPreviewFrame'), title=$('handSysadmAppFakturaPreviewTittel'), link=$('handSysadmAppFakturaPreviewNyFane'), close=$('handSysadmAppFakturaLukkPreviewKnapp');
+    if(title) title.textContent='Forhåndsvisning: '+txt((r.inv||{}).fakturanr || r.navn || 'Faktura');
+    if(frame) frame.src=r.url; if(link) link.href=r.url; show(p); if(close) close.style.display='inline-block';
+    if(p && p.scrollIntoView) p.scrollIntoView({behavior:'smooth', block:'start'});
+  }
+
+  function bind(){
+    var btn=$('handSysadmAppFakturaOppdaterKnapp'); if(btn && btn.dataset.boundAppfakturaV2!=='1'){ btn.dataset.boundAppfakturaV2='1'; btn.addEventListener('click', function(e){ e.preventDefault(); loadData(); }, true); }
+    var run=$('handSysadmAppFakturaKjorKnapp'); if(run && run.dataset.boundAppfakturaV2!=='1'){ run.dataset.boundAppfakturaV2='1'; run.addEventListener('click', function(e){ e.preventDefault(); runBilling(); }, true); }
+    var close=$('handSysadmAppFakturaLukkPreviewKnapp'); if(close && close.dataset.boundAppfakturaV2!=='1'){ close.dataset.boundAppfakturaV2='1'; close.addEventListener('click', function(e){ e.preventDefault(); var frame=$('handSysadmAppFakturaPreviewFrame'); if(frame) frame.src='about:blank'; hide($('handSysadmAppFakturaPreview')); close.style.display='none'; }, true); }
+    var sok=$('handSysadmAppFakturaSok'); if(sok && sok.dataset.boundAppfakturaV2!=='1'){ sok.dataset.boundAppfakturaV2='1'; sok.addEventListener('input', render); }
+    var sf=$('handSysadmAppFakturaStatusFilter'); if(sf && sf.dataset.boundAppfakturaV2!=='1'){ sf.dataset.boundAppfakturaV2='1'; sf.addEventListener('change', render); }
+    var sys=$('sysadminModeKnapp'); if(sys && sys.dataset.boundAppfakturaOpenV2!=='1'){ sys.dataset.boundAppfakturaOpenV2='1'; sys.addEventListener('click', function(){ setTimeout(function(){ if(isSysadm() && $('handSysadmAppFakturaPanel') && !state.invoices.length) loadData(); }, 400); }, true); }
+    if(isSysadm() && $('handSysadmAppFakturaPanel') && !state.invoices.length) setTimeout(loadData, 500);
+  }
+  document.addEventListener('click', function(ev){
+    var t=ev.target && ev.target.closest && ev.target.closest('[data-hand-appfaktura-preview]');
+    if(t){ ev.preventDefault(); ev.stopPropagation(); openPreview(t.getAttribute('data-hand-appfaktura-preview')); return; }
+    var row=ev.target && ev.target.closest && ev.target.closest('[data-hand-appfaktura-preview-row]');
+    if(!row) return;
+    ev.preventDefault(); ev.stopPropagation(); openPreview(row.getAttribute('data-hand-appfaktura-preview-row'));
+  }, true);
+  document.addEventListener('DOMContentLoaded', function(){ [100,600,1500].forEach(function(ms){ setTimeout(bind,ms); }); });
+  document.addEventListener('handPartialerLastet', function(){ [100,600,1500].forEach(function(ms){ setTimeout(bind,ms); }); });
+  window.addEventListener('load', function(){ [100,800,1800].forEach(function(ms){ setTimeout(bind,ms); }); });
+  setTimeout(bind,300);
+})();

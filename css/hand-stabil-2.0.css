@@ -1,3 +1,14 @@
 /* RIL CLEAN 2026-06-30
    Timereg-layout er flyttet til hand-main.css.
    Denne filen beholdes tom for bakoverkompatibilitet hvis index.html fortsatt laster den. */
+
+/* RIL 20260706: fjern blinking/overganger i Admin-meny. */
+#adminMenyGruppe,#adminMenyKnapp,#adminMenyPanel,#handTopbarKort{animation:none!important;transition:none!important;}
+#adminMenyPanel{opacity:1!important;}
+
+/* RIL final: stopp Admin-tekst blinking helt. */
+#handTopbarKort,#adminMenyGruppe,#adminMenyKnapp,#adminMenyPanel{animation:none!important;transition:none!important;}
+html.ril-admin-ready #adminMenyGruppe,html.ril-verified-sysadm #adminMenyGruppe,html.hand-is-sysadm #adminMenyGruppe{display:inline-block!important;visibility:visible!important;opacity:1!important;}
+#adminMenyKnapp{visibility:visible!important;opacity:1!important;min-width:96px!important;white-space:nowrap!important;}
+#adminMenyPanel[hidden],#adminMenyPanel:not(.apen):not(.open){display:none!important;visibility:hidden!important;pointer-events:none!important;}
+#adminMenyPanel.apen,#adminMenyPanel.open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;}

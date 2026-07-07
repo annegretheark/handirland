@@ -19,8 +19,7 @@
     st.id='rilTopMenuOnlyCss';
     st.textContent =
       'html.ril-topmenu-only #adminKonsollSide,html.ril-topmenu-only #timerSide,html.ril-topmenu-only #jobberSide,html.ril-topmenu-only #tilbudSide,html.ril-topmenu-only #backupSide,html.ril-topmenu-only #fakturaSide,html.ril-topmenu-only #varerSide,html.ril-topmenu-only #bilerSide,html.ril-topmenu-only #kundeSide,html.ril-topmenu-only #kunderSide,html.ril-topmenu-only #ansattSide,html.ril-topmenu-only #firmaSide,html.ril-topmenu-only #bilBestillingerSide,html.ril-topmenu-only #adminBilBestillinger,html.ril-topmenu-only #adminBilBestillingerPanel,html.ril-topmenu-only #testSide,html.ril-topmenu-only #testpanelSide,html.ril-topmenu-only #lonnPanel,html.ril-topmenu-only #lonnSide,html.ril-topmenu-only #fravaerSide,html.ril-topmenu-only #modulerSide,html.ril-topmenu-only #sysadminPanelSide,html.ril-topmenu-only #adminSide{display:none!important;visibility:hidden!important}' +
-      '#adminMenyPanel[hidden],#adminMenyPanel:not(.apen):not(.open){display:none!important;visibility:hidden!important;pointer-events:none!important}' +
-      'html.ril-topmenu-only #adminMenyPanel{display:none!important;visibility:hidden!important;pointer-events:none!important}';
+      '#adminMenyPanel[hidden],#adminMenyPanel:not(.apen):not(.open){display:none!important;visibility:hidden!important;pointer-events:none!important}';
     (document.head || document.documentElement).appendChild(st);
   }
   installTopMenuOnlyCss();
@@ -160,6 +159,10 @@
 
   function showOnly(sideId, title) {
     installTopMenuOnlyCss();
+    // Når greknuts/sysadm har åpnet Admin-menyen i blank modus, må blank-låsen
+    // fjernes før valgt Admin-side vises. Ellers blir menyvalget kjørt, men
+    // siden holdes skjult av CSS-klassen ril-greknuts-admin-blank.
+    document.documentElement.classList.remove('ril-greknuts-admin-blank');
     document.documentElement.classList.remove('ril-topmenu-only');
     document.documentElement.classList.add('ril-side-selected');
     showApp();
@@ -263,8 +266,9 @@
   function handleButton(id) {
     var fn = ACTIONS[id];
     if (!fn) return false;
+    document.documentElement.classList.remove('ril-greknuts-admin-blank');
     fn();
-    [0,25,100,300,700].forEach(function(ms){ setTimeout(function(){ closeAdminMenu(true); }, ms); });
+    closeAdminMenu(true);
     return true;
   }
 
@@ -278,15 +282,7 @@
       event.preventDefault();
       event.stopPropagation();
       if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-      oppdaterAdminVisning();
-      if (event.type === 'pointerdown' || event.type === 'mousedown' || event.type === 'touchstart') {
-        lastAdminPointerOpen = Date.now();
-        toggleAdminMenu();
-      } else if (Date.now() - lastAdminPointerOpen < 650) {
-        return false;
-      } else {
-        toggleAdminMenu();
-      }
+      toggleAdminMenu();
       return false;
     }
 
@@ -303,17 +299,14 @@
   // Viktig: bruk window capture fordi noen gamle inline-script i index.html
   // også bruker window capture og stopImmediatePropagation. Denne filen lastes før dem,
   // derfor får vi lukket Admin-menyen og kjørt riktig navigasjon først.
-  window.addEventListener('pointerdown', globalCaptureHandler, true);
-  window.addEventListener('mousedown', globalCaptureHandler, true);
-  window.addEventListener('touchstart', globalCaptureHandler, true);
+  // Kun click: pointerdown + mousedown + click ga flere toggles/blink på Admin-knappen.
   window.addEventListener('click', globalCaptureHandler, true);
 
   document.addEventListener('click', function(event) {
     var adminBtn = event.target && event.target.closest && event.target.closest('#adminMenyKnapp');
     if (adminBtn) {
       event.preventDefault(); event.stopPropagation(); if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-      oppdaterAdminVisning();
-      if (Date.now() - lastAdminPointerOpen >= 650) toggleAdminMenu();
+      toggleAdminMenu();
       return false;
     }
 
@@ -331,7 +324,7 @@
 
   function bindFallback() {
     Object.keys(ACTIONS).forEach(function(id){ var b=$(id); if(b){ b.type='button'; b.onclick=function(e){ if(e){e.preventDefault(); e.stopPropagation();} handleButton(id); return false; }; } });
-    var admin=$('adminMenyKnapp'); if(admin){ admin.type='button'; admin.onclick=function(e){ if(e){e.preventDefault(); e.stopPropagation();} if(Date.now()-lastAdminPointerOpen<650){ return false; } toggleAdminMenu(); return false; }; }
+    var admin=$('adminMenyKnapp'); if(admin){ admin.type='button'; admin.onclick=function(e){ if(e){e.preventDefault(); e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation();} toggleAdminMenu(); return false; }; }
     oppdaterAdminVisning();
     if (!document.querySelector('.ril-active-side')) {
       document.documentElement.classList.add('ril-topmenu-only');

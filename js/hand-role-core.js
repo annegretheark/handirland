@@ -58,11 +58,14 @@
 
   function applyFlags(role, opts){
     opts = opts || {};
-    role = norm(role || getStoredRole() || 'bruker');
+    role = norm(role || (opts.allowStoredRole ? getStoredRole() : '') || 'bruker');
+    // 20260706: SysAdm skal bare låses når rollen er verifisert fra hand_sysadmin/handsysadmin/hand_sysadm.
+    // Gammel localStorage må aldri kunne gjøre en vanlig bruker til sysadm.
     if(lockedSysadm && !isSysRole(role) && opts.force !== true) role = 'sysadm';
-    if(isSysRole(role)) { role = 'sysadm'; lockedSysadm = true; }
+    if(isSysRole(role) && opts.verifiedSysadm === true) { role = 'sysadm'; lockedSysadm = true; }
+    if(isSysRole(role) && opts.verifiedSysadm !== true && opts.force !== true) role = 'admin';
 
-    const sys = isSysRole(role) || lockedSysadm;
+    const sys = isSysRole(role) && (lockedSysadm || opts.verifiedSysadm === true || opts.force === true);
     const admin = sys || isAdminRole(role) || opts.admin === true;
 
     roleValue = sys ? 'sysadm' : role;
@@ -74,7 +77,7 @@
       localStorage.setItem('innloggetRolle', roleValue);
       localStorage.setItem('rilAdminModus', admin ? 'ja' : 'nei');
       if(sys) localStorage.setItem('rilSysadminModus', 'ja');
-      else if(opts.clearSysMode === true) localStorage.removeItem('rilSysadminModus');
+      else { localStorage.removeItem('rilSysadminModus'); localStorage.removeItem('rilSysadminRettighet'); }
     }catch(e){}
 
     window.HAND_ROLE = roleValue;
@@ -91,7 +94,8 @@
   function installProtectedProps(){
     try{
       const current = norm(window.innloggetRolle || getStoredRole());
-      if(isSysRole(current)) { lockedSysadm = true; roleValue = 'sysadm'; }
+      // Ikke lås SysAdm fra gamle localStorage/window-verdier. Bare tabellvakten kan verifisere sysadm.
+      if(isSysRole(current)) { lockedSysadm = false; roleValue = 'bruker'; }
       else if(current) roleValue = current;
       Object.defineProperty(window, 'innloggetRolle', { configurable:true, get(){ return lockedSysadm ? 'sysadm' : roleValue; }, set(v){ v=norm(v); if(lockedSysadm && !isSysRole(v)){ roleValue='sysadm'; return; } if(isSysRole(v)){ lockedSysadm=true; roleValue='sysadm'; return; } roleValue=v; }});
       Object.defineProperty(window, 'handInnloggetRolle', { configurable:true, get(){ return window.innloggetRolle; }, set(v){ window.innloggetRolle=v; }});
@@ -145,19 +149,19 @@
     const eierRad = firmaBruker.find(r => rowFirmaId(r) && rowIsOwner(r));
     if(eierRad){
       const firmaId = lagreFirmaId(rowFirmaId(eierRad), 'hand_firma_bruker:eier');
-      window.handFirmaTilgang = { firma_id:firmaId, rolle:'eier', kilde:(eierRad.__hand_table || 'firma_brukere'), rad:eierRad };
+      window.handFirmaTilgang = { firma_id:firmaId, rolle:'eier', kilde:(eierRad.__hand_table || 'hand_firma_bruker'), rad:eierRad };
       return window.handFirmaTilgang;
     }
     const adminFirmaRad = firmaBruker.find(r => rowFirmaId(r) && rowIsAdmin(r));
     if(adminFirmaRad){
       const firmaId = lagreFirmaId(rowFirmaId(adminFirmaRad), 'hand_firma_bruker:admin');
-      window.handFirmaTilgang = { firma_id:firmaId, rolle:'admin', kilde:(adminFirmaRad.__hand_table || 'firma_brukere'), rad:adminFirmaRad };
+      window.handFirmaTilgang = { firma_id:firmaId, rolle:'admin', kilde:(adminFirmaRad.__hand_table || 'hand_firma_bruker'), rad:adminFirmaRad };
       return window.handFirmaTilgang;
     }
     const bareFirmaRad = firmaBruker.find(r => rowFirmaId(r));
     if(bareFirmaRad){
       const firmaId = lagreFirmaId(rowFirmaId(bareFirmaRad), 'hand_firma_bruker');
-      window.handFirmaTilgang = { firma_id:firmaId, rolle:rowRole(bareFirmaRad) || 'bruker', kilde:(bareFirmaRad.__hand_table || 'firma_brukere'), rad:bareFirmaRad };
+      window.handFirmaTilgang = { firma_id:firmaId, rolle:rowRole(bareFirmaRad) || 'bruker', kilde:(bareFirmaRad.__hand_table || 'hand_firma_bruker'), rad:bareFirmaRad };
       return window.handFirmaTilgang;
     }
 
@@ -218,8 +222,9 @@
   function erAdmin(){ return erSysadm() || erAdminValue === true || isAdminRole(gjeldendeRolle()) || localStorage.getItem('rilAdminModus') === 'ja'; }
 
   installProtectedProps();
-  if(isSysRole(getStoredRole())) applyFlags('sysadm', { force:true });
-  setTimeout(function(){ hentAuthRolle().then(function(r){ if(isSysRole(r)) applyFlags('sysadm', { force:true }); }); }, 0);
+  // Ikke bruk lagret/metadatarolle til sysadm. hand-sysadm-authority/table-only-guard verifiserer mot SysAdm-tabell.
+  if(isSysRole(getStoredRole())) applyFlags('bruker', { clearSysMode:true });
+  setTimeout(function(){ hentAuthRolle().then(function(r){ if(isSysRole(r)) applyFlags('admin', { clearSysMode:true }); }); }, 0);
 
   window.handNormRole = norm;
   window.handIsSysRole = isSysRole;

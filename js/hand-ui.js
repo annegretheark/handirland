@@ -380,7 +380,7 @@ window.addEventListener("load", function () {
       finnSupabaseEpostFraLocalStorage() ||
       "";
 
-    var erSystembruker = false;
+    var erSystembruker = String(epost || '').toLowerCase() === 'greknuts@online.no' || window.erSystemadmin === true;
     if (erSystembruker) {
       window.erSystemadmin = true;
       window.erAdmin = true;

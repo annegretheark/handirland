@@ -1,6 +1,7 @@
 
   <section id="loginSide" class="kort">
     <h1>Timeregistrering</h1>
+    <p id="loginIntroHjelp" class="login-intro-hjelp">Logg inn med registrert e-post. Bruk hjelpen nederst hvis du står fast.</p>
 
     <label for="loginEpost">E-post</label>
     <input id="loginEpost" type="email" autocomplete="username">
@@ -16,7 +17,22 @@
     <button id="loginKnapp" type="button">Logg inn</button>
 <button id="glemtPassordKnapp" type="button" class="secondary">Glemt passord</button>
 
-    <div id="loginMelding" class="melding"></div>
+    <div class="login-help-links">
+      <a href="brukerdokumentasjon.html" target="_blank" rel="noopener">Brukerveiledning</a>
+      <button type="button" data-open-help>Hjelp</button>
+    </div>
+
+    
+<div class="login-install" style="margin-top:14px">
+<button type="button" id="showInstallHelp" class="secondary" onclick="(function(){var p=document.getElementById('installHelpPanel'); if(p){p.style.display=(p.style.display==='block')?'none':'block';}})()">📱 Installer på mobil</button>
+<div id="installHelpPanel" style="display:none;margin-top:10px;padding:12px;border:1px solid #31527a;border-radius:10px;background:#182b45;color:#fff">
+<b>iPhone/iPad</b><br>Safari → Del → Legg til på Hjem-skjerm.<br><br>
+<b>Android</b><br>Chrome → ⋮ → Installer app / Legg til på startsiden.
+</div>
+</div>
+
+
+<div id="loginMelding" class="melding"></div>
   </section>
 
   
@@ -33,7 +49,9 @@
     <button id="lagreNyttPassordKnapp" type="button">Lagre nytt passord</button>
     <button id="tilbakeTilLoginKnapp" type="button" class="secondary">Tilbake</button>
 
-    <div id="nyttPassordMelding" class="melding"></div>
+    <div id="nyttPassordMelding" class="melding">
+</div>
   </section>
 
   
+

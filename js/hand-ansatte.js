@@ -155,6 +155,257 @@ async function lagreAnsattMedKolonneFallback(id, ansatt) {
   return { error: { message: "For mange kolonnefeil ved lagring av ansatt." } };
 }
 
+
+async function hentEksisterendeAnsattForEpostBytte(id) {
+  if (!id) return null;
+  const selects = [
+    "id,user_id,epost,email,navn,firma_id,rolle",
+    "id,user_id,epost,navn,firma_id,rolle",
+    "id,epost,email,navn,firma_id,rolle",
+    "id,epost,navn,firma_id,rolle",
+    "id,epost"
+  ];
+  for (const cols of selects) {
+    try {
+      const r = await supabaseClient
+        .from("hand_ansatt")
+        .select(cols)
+        .eq("id", id)
+        .limit(1)
+        .maybeSingle();
+      if (!r.error && r.data) return r.data;
+      if (r.error) {
+        const msg = String(r.error.message || "");
+        if (!/column|schema cache|Could not find|does not exist|PGRST/i.test(msg)) {
+          console.warn("Kunne ikke hente eksisterende ansatt før e-postbytte:", r.error);
+          return null;
+        }
+      }
+    } catch (e) {
+      console.warn("Kunne ikke hente eksisterende ansatt før e-postbytte:", e);
+      return null;
+    }
+  }
+  return null;
+}
+
+
+
+function lagHandAuthFeil(melding, info) {
+  const e = new Error(String(melding || "Ukjent Auth-feil"));
+  e.handAuthInfo = info || {};
+  return e;
+}
+
+function detaljerFraAuthFeil(e, ekstra) {
+  return Object.assign({}, ekstra || {}, (e && e.handAuthInfo) || {}, {
+    error: (e && e.message) ? e.message : String(e || "Ukjent feil")
+  });
+}
+
+function handTryJson(obj) {
+  try { return JSON.stringify(obj || {}, null, 2); } catch (e) { return String(obj || ""); }
+}
+
+function visEpostAuthFeil(info) {
+  info = info || {};
+  const title = info.title || "Endring av e-post feilet";
+  const status = info.status || info.httpStatus || "";
+  const error = info.error || info.message || "Ukjent feil";
+  const details = info.details || info.detail || "";
+  const userId = info.user_id || info.userId || "";
+  const adminSource = info.admin_source || info.adminSource || "";
+  const adminRole = info.admin_role || info.adminRole || "";
+  const requesterEmail = info.requester_email || info.requesterEmail || "";
+  const endpoint = info.endpoint || "";
+  const tekst = [
+    title,
+    status ? "HTTP: " + status : "",
+    endpoint ? "Endpoint: " + endpoint : "",
+    "Feil: " + error,
+    details ? "Detaljer: " + details : "",
+    userId ? "User ID: " + userId : "",
+    requesterEmail ? "Innlogget: " + requesterEmail : "",
+    adminSource ? "Admin-kilde: " + adminSource : "",
+    adminRole ? "Admin-rolle: " + adminRole : ""
+  ].filter(Boolean).join("\n\n");
+  try {
+    const old = document.getElementById("handEpostAuthFeilModal");
+    if (old) old.remove();
+    const esc = s => String(s || "").replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
+    const wrap = document.createElement("div");
+    wrap.id = "handEpostAuthFeilModal";
+    wrap.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;";
+    wrap.innerHTML = `
+      <div style="width:min(760px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.30);font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#0f172a;">
+        <div style="padding:18px 20px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+          <strong style="font-size:18px;">${esc(title)}</strong>
+          <button type="button" data-close="1" style="border:0;background:#f1f5f9;border-radius:10px;padding:8px 12px;cursor:pointer;">Lukk</button>
+        </div>
+        <div style="padding:18px 20px;">
+          <p style="margin:0 0 12px 0;line-height:1.45;">E-post ble ikke endret i Supabase Auth. Under står svaret fra Edge Function / serverkallet.</p>
+          <pre style="white-space:pre-wrap;background:#0f172a;color:#e5e7eb;border-radius:12px;padding:14px;overflow:auto;font-size:13px;line-height:1.45;">${esc(tekst)}\n\nRådata:\n${esc(handTryJson(info))}</pre>
+          <button type="button" data-copy="1" style="margin-top:12px;border:0;background:#2563eb;color:white;border-radius:10px;padding:10px 14px;cursor:pointer;">Kopier feilmelding</button>
+        </div>
+      </div>`;
+    wrap.addEventListener("click", async (ev) => {
+      const t = ev.target;
+      if (t && t.getAttribute && t.getAttribute("data-close")) wrap.remove();
+      if (t && t.getAttribute && t.getAttribute("data-copy")) {
+        try { await navigator.clipboard.writeText(tekst + "\n\n" + handTryJson(info)); t.textContent = "Kopiert"; } catch (e) {}
+      }
+    });
+    document.body.appendChild(wrap);
+  } catch (e) { alert(tekst); }
+}
+
+function handApiUrl(path) {
+  const p = String(path || "");
+  // Vercel API ligger alltid på domenets rot. Dette fungerer også lokalt når appen kjøres med `vercel dev`.
+  return p.startsWith("/") ? p : "/" + p;
+}
+
+async function synkAnsattEpostTilAuth({ ansattId, gammelEpost, nyEpost, userId }) {
+  gammelEpost = String(gammelEpost || "").trim().toLowerCase();
+  nyEpost = String(nyEpost || "").trim().toLowerCase();
+  userId = String(userId || "").trim();
+  if (!ansattId || !nyEpost) return { skipped: true };
+  // Viktig: Ikke hopp over når gammelEpost === nyEpost dersom user_id finnes.
+  // Tidligere feil kan ha oppdatert hand_ansatt uten å oppdatere Supabase Auth.
+  // Derfor må Edge Function få verifisere/synke Auth også når samme e-post allerede står i hand_ansatt.
+  if (gammelEpost === nyEpost && !userId) return { skipped: true };
+
+  const sess = await supabaseClient.auth.getSession();
+  const session = sess?.data?.session || null;
+  const accessToken = session?.access_token || "";
+  const currentUser = session?.user || null;
+  const currentUserId = String(currentUser?.id || "").trim();
+  const currentEmail = String(currentUser?.email || "").trim().toLowerCase();
+
+  // Lokal fallback: Supabase tillater at innlogget bruker endrer SIN EGEN e-post fra frontend.
+  // Andre ansattes Auth-e-post kan aldri endres sikkert fra vanlig frontend.
+  async function trySelfUpdateAuth() {
+    if (!currentUserId) return null;
+    const sameUser = userId && currentUserId === userId;
+    const sameEmail = gammelEpost && currentEmail === gammelEpost;
+    if (!sameUser && !sameEmail) return null;
+    const r = await supabaseClient.auth.updateUser({ email: nyEpost });
+    if (r.error) throw r.error;
+    return { ok: true, selfUpdated: true, authUpdated: true, message: "Auth-e-post oppdatert for innlogget bruker." };
+  }
+
+  // Serverfunksjon kreves når admin endrer en annen ansatts innloggings-e-post.
+  const body = JSON.stringify({
+    ansatt_id: ansattId,
+    old_email: gammelEpost,
+    new_email: nyEpost,
+    user_id: userId || null
+  });
+
+  let sisteFeil = null;
+  const forsok = [];
+
+  // Supabase Edge Function brukes når appen kjøres lokalt uten Vercel.
+  // Direkte fetch brukes først slik at kallet alltid vises i Supabase > Edge Functions > Invocations.
+  try {
+    const base = String(window.SUPABASE_URL || window.APP_CONFIG?.SUPABASE_URL || "").replace(/\/$/, "");
+    const edgeUrl = base ? base + "/functions/v1/endrehandepost" : "";
+    if (edgeUrl) {
+      const res = await fetch(edgeUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: "Bearer " + accessToken } : {})
+        },
+        body
+      });
+      let payload = null;
+      try { payload = await res.json(); } catch (e) {}
+      try { localStorage.setItem("handSisteEpostAuthKall", JSON.stringify({ tid: new Date().toISOString(), status: res.status, ok: !!payload?.ok, error: payload?.error || "", endpoint: edgeUrl })); } catch (e) {}
+      if (res.ok && payload?.ok) return payload;
+      const emsg = payload?.error || payload?.message || ("HTTP " + res.status);
+      forsok.push("Supabase Edge Function " + edgeUrl + ": " + emsg);
+      sisteFeil = lagHandAuthFeil("Edge Function endrehandepost: " + emsg, Object.assign({ status: res.status, source: "direct-fetch", endpoint: edgeUrl }, payload || {}));
+    }
+  } catch (e) {
+    forsok.push("Supabase Edge Function direkte: " + (e?.message || e));
+    sisteFeil = e;
+  }
+
+  // Fallback: supabase-js invoke. Beholdes for kompatibilitet, men direkte fetch over skal normalt treffe.
+  try {
+    if (supabaseClient?.functions?.invoke) {
+      const { data, error } = await supabaseClient.functions.invoke("endrehandepost", {
+        body: {
+          ansatt_id: ansattId,
+          old_email: gammelEpost,
+          new_email: nyEpost,
+          user_id: userId || null
+        }
+      });
+      if (!error && data?.ok) return data;
+      if (error) {
+        forsok.push("supabase.functions.invoke(endrehandepost): " + (error.message || String(error)));
+        sisteFeil = lagHandAuthFeil(error.message || String(error), { source: "supabase-functions-invoke", details: error.details || error.context || null });
+      } else if (data && data.error) {
+        forsok.push("supabase.functions.invoke(endrehandepost): " + data.error);
+        sisteFeil = lagHandAuthFeil(data.error, Object.assign({ source: "supabase-functions-invoke" }, data || {}));
+      }
+    }
+  } catch (e) {
+    sisteFeil = e;
+  }
+
+  // Vercel API finnes ikke ved vanlig statisk localhost-kjøring (for eksempel localhost/rettilomma/handverker).
+  // Da må Supabase Edge Function over brukes. Vi skipper /api lokalt for å unngå misvisende HTTP 404.
+  const isLocalStatic = /^(localhost|127\.0\.0\.1)$/i.test(location.hostname) && !String(location.port || "").startsWith("300");
+  const endpoints = isLocalStatic ? [] : [
+    handApiUrl("/api/update-user-email"),
+    handApiUrl("/api/endrehandepost")
+  ];
+
+  if (!sisteFeil) sisteFeil = null;
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: "Bearer " + accessToken } : {})
+        },
+        body
+      });
+
+      let payload = null;
+      try { payload = await res.json(); } catch (e) {}
+      if (res.ok && payload?.ok) return payload;
+
+      const msg = payload?.error || payload?.message || ("HTTP " + res.status);
+      forsok.push(endpoint + ": " + msg);
+      sisteFeil = lagHandAuthFeil(endpoint + ": " + msg, Object.assign({ status: res.status, source: "vercel-api", endpoint }, payload || {}));
+
+      // 404 betyr ofte lokal statisk kjøring uten Vercel API. Da prøver vi eventuell self-update.
+      if (res.status === 404) continue;
+    } catch (e) {
+      sisteFeil = e;
+    }
+  }
+
+  if (isLocalStatic) {
+    forsok.push("/api ble hoppet over fordi appen kjøres statisk på localhost. Bruk Supabase Edge Function, eller kjør med vercel dev.");
+  }
+
+  const selfResult = await trySelfUpdateAuth();
+  if (selfResult) return selfResult;
+
+  const detaljer = forsok.length ? " Forsøk: " + forsok.join(" | ") : "";
+  throw new Error(
+    "Auth-e-post ble ikke oppdatert. Vanlig statisk localhost kan ikke endre Supabase Auth-e-post for andre ansatte. " +
+    "Deploy Supabase Edge Function endrehandepost med secret SUPABASE_SERVICE_ROLE_KEY/ENDREHANDEPOST, eller kjør appen med vercel dev slik at /api/endrehandepost finnes. " +
+    "Siste feil: " + (sisteFeil?.message || sisteFeil || "ukjent feil") + detaljer
+  );
+}
+
 function finnLonnAnchor() {
   const timelonn = document.getElementById("timelonn");
   if (timelonn && timelonn.parentNode) return timelonn;
@@ -571,6 +822,9 @@ async function lagreAnsatt() {
 
   try {
     const id = hentVerdi("ansattId");
+    const eksisterendeAnsatt = id ? await hentEksisterendeAnsattForEpostBytte(id) : null;
+    const gammelEpostForAuth = String(eksisterendeAnsatt?.epost || eksisterendeAnsatt?.email || "").trim().toLowerCase();
+    const gammelUserIdForAuth = eksisterendeAnsatt?.user_id || null;
 
     const ansatt = {
       navn: hentVerdi("ansattNavn"),
@@ -615,6 +869,27 @@ async function lagreAnsatt() {
       settAnsattMelding(melding);
       alert(melding);
       return;
+    }
+
+    let authSynketForEpostBytte = false;
+    if (id && ansatt.epost && gammelEpostForAuth !== ansatt.epost) {
+      try {
+        await synkAnsattEpostTilAuth({
+          ansattId: id,
+          gammelEpost: gammelEpostForAuth,
+          nyEpost: ansatt.epost,
+          userId: gammelUserIdForAuth || null
+        });
+        authSynketForEpostBytte = true;
+      } catch (e) {
+        const msg =
+          "E-post ble ikke endret. hand_ansatt ble ikke lagret fordi Supabase Auth ikke kunne oppdateres først. " +
+          (e && e.message ? e.message : e);
+        const info = detaljerFraAuthFeil(e, { title: "Endring av e-post feilet", fase: "før lagring av hand_ansatt" });
+        settAnsattMelding(msg);
+        visEpostAuthFeil(info);
+        return;
+      }
     }
 
     let result;
@@ -698,6 +973,24 @@ async function lagreAnsatt() {
 
     if (lagretAnsattId) {
       await lagreTrekkForAnsatt(lagretAnsattId);
+    }
+
+    if (!authSynketForEpostBytte && lagretAnsattId && ansatt.epost && gammelEpostForAuth !== ansatt.epost) {
+      try {
+        await synkAnsattEpostTilAuth({
+          ansattId: lagretAnsattId,
+          gammelEpost: gammelEpostForAuth,
+          nyEpost: ansatt.epost,
+          userId: gammelUserIdForAuth || lagretAnsatt?.user_id || null
+        });
+      } catch (e) {
+        const info = detaljerFraAuthFeil(e, { title: "Ansatt lagret, men Auth-e-post feilet", fase: "etter lagring av hand_ansatt" });
+        settAnsattMelding(
+          "Ansatt ble lagret i hand_ansatt, men Supabase Auth ble ikke oppdatert. Feil: " +
+          (e && e.message ? e.message : e)
+        );
+        visEpostAuthFeil(info);
+      }
     }
 
     await lastAnsatte();

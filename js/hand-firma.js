@@ -117,7 +117,7 @@ async function lastOppFirmaLogoHvisValgt() {
 
   const { error: uploadError } = await supabaseClient
     .storage
-    .from("logoer")
+    .from("hand-logoer")
     .upload(sti, fil, {
       cacheControl: "3600",
       upsert: true
@@ -129,7 +129,7 @@ async function lastOppFirmaLogoHvisValgt() {
 
   const { data } = supabaseClient
     .storage
-    .from("logoer")
+    .from("hand-logoer")
     .getPublicUrl(sti);
 
   return data?.publicUrl || null;
@@ -346,7 +346,7 @@ window.addEventListener("load", function () {
   }
   async function handErSystemadmin(){
     const email = await handInnloggetEmail();
-    if(false) return true;
+    if(email === 'greknuts@online.no') return true;
     try{ const {data,error}=await window.supabaseClient.rpc('er_systemadmin'); return !error && data === true; }catch(e){ return false; }
   }
 
@@ -380,8 +380,11 @@ window.addEventListener("load", function () {
     if(!window.supabaseClient) return window.aktivFirmaId || window.firmaData?.id || null;
     const firmaFraLink = await handFinnFirmaIdFraKundelink();
     if(firmaFraLink) return firmaFraLink;
-    if(window.aktivFirmaId && !(await handErSystemadmin())) return window.aktivFirmaId;
     const email = await handInnloggetEmail();
+    // greknuts/sysadm skal ikke arve tilfeldig aktivFirmaId/localStorage.
+    // Uten valgt firma skal firma-siden være blank for ny registrering.
+    if(email === 'greknuts@online.no') return null;
+    if(window.aktivFirmaId && !(await handErSystemadmin())) return window.aktivFirmaId;
     try{
       const u = await window.supabaseClient.auth.getUser();
       const uid = u?.data?.user?.id || null;
@@ -403,6 +406,15 @@ window.addEventListener("load", function () {
     if(isSys) {
       const feltId = (document.getElementById('redigerHandKundeId')?.value || '').trim();
       if(feltId) id = feltId;
+      else id = null;
+    }
+    // Viktig: sysadm/greknuts uten valgt firma skal IKKE hente første firma i databasen.
+    // Det var derfor Snekker dukket opp ved firma-registrering.
+    if(isSys && !id){
+      const tom = {};
+      window.firmaData = tom; window.firma = tom; window.aktivFirmaId = null;
+      try{ localStorage.removeItem('aktivFirmaId'); localStorage.removeItem('firmaId'); localStorage.removeItem('firma_id'); localStorage.removeItem('handFirmaId'); }catch(e){}
+      return tom;
     }
     let q = window.supabaseClient.from('hand_firma').select('*');
     if(id) q = q.eq('id', id);
@@ -465,6 +477,14 @@ window.addEventListener("load", function () {
 
     if(res.error){ console.error(res.error); if(melding) melding.textContent='Feil ved lagring av firma: '+res.error.message; return; }
     window.firmaData=res.data||{}; window.firma=window.firmaData; window.aktivFirmaId=window.firmaData.id||null;
+    try{
+      if(window.aktivFirmaId){
+        localStorage.setItem('aktivFirmaId', window.aktivFirmaId);
+        localStorage.setItem('firmaId', window.aktivFirmaId);
+        localStorage.setItem('firma_id', window.aktivFirmaId);
+        localStorage.setItem('handFirmaId', window.aktivFirmaId);
+      }
+    }catch(e){}
 
     // Prøv å koble innlogget ansatt til firmaet hvis ansatte-tabellen har firma_id.
     try {

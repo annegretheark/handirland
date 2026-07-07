@@ -162,7 +162,6 @@ html,body{overflow-x:hidden!important;background:#0f1115!important;}
         ok = !!(!sr.error && Array.isArray(sr.data) && sr.data.some(function(x){ return x && x.aktiv !== false; }));
       }catch(e){}
       if(!ok) ok = await hasSysRow('hand_firma_bruker', email, uid);
-      if(!ok) ok = await hasSysRow('firma_brukere', email, uid);
       if(!ok) ok = await hasSysRow('hand_ansatt', email, uid);
     }
     verified = true;
