@@ -67,30 +67,11 @@
     if (modal) modal.classList.add("skjult");
   }
 
-  function togglePassword() {
-    var input = $("loginPassord");
-    var btn = $("visPassordKnapp");
-    if (!input || !btn) return;
-    var visible = input.type === "text";
-    input.type = visible ? "password" : "text";
-    btn.textContent = visible ? "Vis passord" : "Skjul passord";
-  }
-
   function injectLoginHelp() {
     var login = $("loginSide");
     if (!login || login.dataset.helpReady === "1") return;
     login.dataset.helpReady = "1";
 
-    var pass = $("loginPassord");
-    if (pass && !$("visPassordKnapp")) {
-      var showBtn = document.createElement("button");
-      showBtn.id = "visPassordKnapp";
-      showBtn.type = "button";
-      showBtn.className = "secondary login-small-help";
-      showBtn.textContent = "Vis passord";
-      showBtn.addEventListener("click", togglePassword);
-      pass.insertAdjacentElement("afterend", showBtn);
-    }
 
     if (!$("loginHelpBox")) {
       var box = document.createElement("div");

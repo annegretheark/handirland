@@ -20,6 +20,66 @@ function nullstillTestLogg() {
   if (felt) felt.innerHTML = "";
 }
 
+
+async function hentTestFirmaId() {
+  const kandidater = [
+    window.aktivFirmaId,
+    window.handFirmaId,
+    window.handFirmaTilgang && window.handFirmaTilgang.firma_id,
+    window.firmaData && window.firmaData.id,
+    window.firma && window.firma.id,
+    localStorage.getItem("aktivFirmaId"),
+    localStorage.getItem("handFirmaId"),
+    localStorage.getItem("firmaId"),
+    localStorage.getItem("firma_id")
+  ].map(v => String(v || "").trim()).filter(Boolean);
+  if (kandidater.length) return kandidater[0];
+
+  let user = null;
+  try {
+    const r = await supabaseClient.auth.getUser();
+    user = r && r.data && r.data.user;
+  } catch (e) {}
+
+  const uid = user && user.id;
+  const epost = String((user && user.email) || window.innloggetEpost || localStorage.getItem("innloggetEpost") || "").trim().toLowerCase();
+
+  async function finn(tabell, kolonne, verdi) {
+    if (!verdi) return "";
+    try {
+      const r = await supabaseClient.from(tabell).select("firma_id").eq(kolonne, verdi).limit(1).maybeSingle();
+      if (!r.error && r.data && r.data.firma_id) return String(r.data.firma_id);
+    } catch (e) {}
+    return "";
+  }
+
+  let id = await finn("hand_firma_bruker", "user_id", uid);
+  if (!id) id = await finn("hand_firma_bruker", "epost", epost);
+  if (!id) id = await finn("hand_ansatt", "user_id", uid);
+  if (!id) id = await finn("hand_ansatt", "epost", epost);
+  if (id) {
+    window.aktivFirmaId = id;
+    window.handFirmaId = id;
+    try {
+      localStorage.setItem("aktivFirmaId", id);
+      localStorage.setItem("handFirmaId", id);
+      localStorage.setItem("firmaId", id);
+      localStorage.setItem("firma_id", id);
+    } catch (e) {}
+  }
+  return id;
+}
+
+function leggTilFirma(rad, firmaId) {
+  const kopiert = Object.assign({}, rad);
+  if (firmaId) kopiert.firma_id = firmaId;
+  return kopiert;
+}
+
+function leggTilFirmaAlle(rader, firmaId) {
+  return (rader || []).map(rad => leggTilFirma(rad, firmaId));
+}
+
 function testTall(v) {
   const n = Number(String(v ?? "0").replace(",", "."));
   return Number.isFinite(n) ? n : 0;
@@ -64,12 +124,18 @@ async function kjorStresstest() {
 
   try {
     const runId = Date.now();
+    const firmaId = await hentTestFirmaId();
 
-    testLogg("Starter stresstest...", true);
+    if (!firmaId) {
+      testLogg("STRESSTEST STOPPET: Fant ikke firma_id for innlogget bruker. RLS krever firma-kobling.");
+      return;
+    }
+
+    testLogg("Starter stresstest for firma " + firmaId + "...", true);
 
     const kundeRes = await supabaseClient
       .from("hand_kunde")
-      .insert([
+      .insert(leggTilFirmaAlle([
         {
           kundenr: "T" + runId + "A",
           navn: "TEST Kunde A " + runId,
@@ -82,7 +148,7 @@ async function kjorStresstest() {
           adresse: "Testveien 2",
           epost: "kundeb" + runId + "@test.no"
         }
-      ])
+      ], firmaId))
       .select();
 
     if (kundeRes.error) {
@@ -95,7 +161,7 @@ async function kjorStresstest() {
     const ansattRes = await supabaseClient
       .from("hand_ansatt")
       .upsert(
-        [
+        leggTilFirmaAlle([
           {
             ansatt_nr: "TEST" + runId + "1",
             navn: "TEST Ansatt En " + runId,
@@ -114,7 +180,7 @@ async function kjorStresstest() {
             rolle: "bruker",
             aktiv: true
           }
-        ],
+        ], firmaId),
         { onConflict: "epost" }
       )
       .select();
@@ -143,6 +209,7 @@ async function kjorStresstest() {
 
           timerader.push({
             ansatt_id: ansatt.id,
+            firma_id: firmaId,
             kunde_id: kunde.id,
             kunde_nr: kunde.kundenr || "",
             kunde_navn: kunde.navn || "",
@@ -189,15 +256,17 @@ async function testDobbeltregistrering() {
     testLogg("Starter dobbeltregistreringstest...", true);
 
     const runId = Date.now();
+    const firmaId = await hentTestFirmaId();
+    if (!firmaId) { testLogg("DOBBELTTEST STOPPET: Fant ikke firma_id for innlogget bruker."); return; }
 
     const kundeRes = await supabaseClient
       .from("hand_kunde")
-      .insert({
+      .insert(leggTilFirma({
         kundenr: "D" + runId,
         navn: "TEST DOBBELT Kunde " + runId,
         adresse: "Testveien 1",
         epost: "dobbelkunde" + runId + "@test.no"
-      })
+      }, firmaId))
       .select()
       .single();
 
@@ -208,7 +277,7 @@ async function testDobbeltregistrering() {
 
     const ansattRes = await supabaseClient
       .from("hand_ansatt")
-      .insert({
+      .insert(leggTilFirma({
         ansatt_nr: "DOB" + runId,
         navn: "TEST DOBBELT Ansatt " + runId,
         epost: "dobbelansatt" + runId + "@test.no",
@@ -216,7 +285,7 @@ async function testDobbeltregistrering() {
         timelonn: 1000,
         rolle: "bruker",
         aktiv: true
-      })
+      }, firmaId))
       .select()
       .single();
 
@@ -231,6 +300,7 @@ async function testDobbeltregistrering() {
       kunde_nr: kundeRes.data.kundenr || "",
       kunde_navn: kundeRes.data.navn || "",
       ansatt_id: ansattRes.data.id,
+      firma_id: firmaId,
       start: "08:00",
       slutt: "16:00",
       timer: 8,
@@ -497,9 +567,23 @@ async function testRettigheter() {
     }
 
     testLogg("Innlogget bruker: " + bruker.email, true);
-    testLogg("erAdmin = " + Boolean(erAdmin), true);
 
-    if (erAdmin) {
+    // IKKE bruk den gamle globale/lexical variabelen `erAdmin` her.
+    // I denne appen finnes det flere gamle script som har egen `let erAdmin = false`,
+    // mens faktisk innlogget rolle settes på window.erAdmin/window.innloggetRolle.
+    // Det var grunnen til at testen viste erAdmin=false selv om toppen viste
+    // "rolle: admin, adminmodus".
+    const lagretAdminModus = localStorage.getItem("rilAdminModus") === "ja";
+    const rolle = String(window.innloggetRolle || localStorage.getItem("handInnloggetRolle") || "").toLowerCase();
+    const adminRolle = ["admin", "administrator", "eier", "owner", "firmaeier", "sysadm", "sysadmin", "systemadmin"].includes(rolle);
+    const faktiskAdmin = window.erAdmin === true || window.erSystemadmin === true || (adminRolle && lagretAdminModus);
+
+    testLogg("window.erAdmin = " + Boolean(window.erAdmin), true);
+    testLogg("rolle = " + (rolle || "ukjent"), true);
+    testLogg("adminmodus = " + (lagretAdminModus ? "ja" : "nei"), true);
+    testLogg("faktiskAdmin = " + Boolean(faktiskAdmin), true);
+
+    if (faktiskAdmin) {
       testLogg("OK: Admin har tilgang til testpanel, ansatte og firma.", true);
     } else {
       testLogg("OK: Ikke-admin skal ikke se adminpanel.", true);
@@ -638,6 +722,8 @@ async function lagStresstestFakturaData() {
 
   try {
     const runId = Date.now();
+    const firmaId = await hentTestFirmaId();
+    if (!firmaId) { testLogg("FAKTURA-STRESSTEST STOPPET: Fant ikke firma_id for innlogget bruker."); return; }
     const kunder = [];
 
     for (let i = 1; i <= 50; i++) {
@@ -650,9 +736,11 @@ async function lagStresstestFakturaData() {
       });
     }
 
+    // RLS krever at testkundene opprettes på samme firma som innlogget bruker.
+    // Uten firma_id får vi: new row violates row-level security policy for table "hand_kunde".
     const { data: nyeKunder, error: kundeFeil } = await supabaseClient
       .from("hand_kunde")
-      .insert(kunder)
+      .insert(leggTilFirmaAlle(kunder, firmaId))
       .select();
 
     if (kundeFeil) {
@@ -662,9 +750,11 @@ async function lagStresstestFakturaData() {
 
     testLogg("Laget " + nyeKunder.length + " testkunder.", true);
 
-    const { data: ansatte, error: ansattFeil } = await supabaseClient
+    let ansattQuery = supabaseClient
       .from("hand_ansatt")
       .select("*");
+    if (firmaId) ansattQuery = ansattQuery.eq("firma_id", firmaId);
+    const { data: ansatte, error: ansattFeil } = await ansattQuery;
 
     if (ansattFeil) {
       testLogg("Feil ved ansatte: " + ansattFeil.message);
@@ -688,6 +778,7 @@ async function lagStresstestFakturaData() {
         testDato.setDate(testDato.getDate() + i + ansattIndex * 60);
         timer.push({
           ansatt_id: ansatt.id,
+          firma_id: firmaId,
           kunde_id: kunde.id,
           kunde_nr: kunde.kundenr || "",
           kunde_navn: kunde.navn || "",

@@ -630,7 +630,7 @@ function visAnsatte() {
       ${ansatt.fastlonn ? "Fastlønn: " + ansatt.fastlonn + " kr/mnd<br>" : ""}
       ${ansatt.provisjon_prosent ? "Provisjon: " + ansatt.provisjon_prosent + "%<br>" : ""}
       ${ansatt.bonus ? "Bonus: " + ansatt.bonus + " kr<br>" : ""}
-      ${ansatt.standard_bil_id ? "Standard bil: " + finnBilNavnForAnsatt(ansatt.standard_bil_id) + "<br>" : ""}
+      ${(ansatt.standard_bil_id || ansatt.bil_id) ? "Standard bil: " + finnBilNavnForAnsatt(ansatt.standard_bil_id || ansatt.bil_id) + "<br>" : ""}
       <button type="button" class="secondary" onclick="endreAnsatt('${ansatt.id}')">Endre</button>
       <button type="button" class="secondary" onclick="settPassord('${ansatt.id}')">Sett passord</button>
       <button type="button" class="secondary" onclick="slettAnsatt('${ansatt.id}')">Slett</button>
@@ -944,16 +944,23 @@ async function lagreAnsatt() {
     const valgtStandardBilId = (document.getElementById("ansattStandardBil")?.value || "").trim();
     if (lagretAnsattId) {
       try {
-        const bilRad = { standard_bil_id: valgtStandardBilId || null };
         let bilRes = await supabaseClient
           .from("hand_ansatt")
-          .update(bilRad)
+          .update({ standard_bil_id: valgtStandardBilId || null, bil_id: valgtStandardBilId || null })
           .eq("id", lagretAnsattId)
-          .select("id, standard_bil_id")
+          .select("id, standard_bil_id, bil_id")
           .maybeSingle();
 
-        // Fallback for eldre database som eventuelt bruker bil_id i stedet.
-        if (bilRes.error && /standard_bil_id/i.test(String(bilRes.error.message || ""))) {
+        // Fallback for databaser som bare har en av kolonnene.
+        if (bilRes.error && /standard_bil_id|bil_id/i.test(String(bilRes.error.message || ""))) {
+          bilRes = await supabaseClient
+            .from("hand_ansatt")
+            .update({ standard_bil_id: valgtStandardBilId || null })
+            .eq("id", lagretAnsattId)
+            .select("id, standard_bil_id")
+            .maybeSingle();
+        }
+        if (bilRes.error && /standard_bil_id|bil_id/i.test(String(bilRes.error.message || ""))) {
           bilRes = await supabaseClient
             .from("hand_ansatt")
             .update({ bil_id: valgtStandardBilId || null })

@@ -149,7 +149,11 @@ async function byttAktivBil() {
   }
 
   const valgtOption = bilValg.options[bilValg.selectedIndex];
-  const bilNavn = valgtOption ? valgtOption.textContent : "";
+  let bilNavn = valgtOption ? valgtOption.textContent : "";
+  if ((!bilNavn || bilNavn === String(bilValg.value) || /^\d+$/.test(String(bilNavn).trim())) && Array.isArray(window.biler)) {
+    const bil = window.biler.find(b => String(b.id) === String(bilValg.value));
+    if (bil) bilNavn = `${bil.navn || bil.name || bil.bilnavn || "Bil"}${(bil.regnr || bil.registreringsnummer) ? " - " + (bil.regnr || bil.registreringsnummer) : ""}`;
+  }
 
   if (typeof window.settAktivBil === "function") {
     window.settAktivBil(bilValg.value, bilNavn);
@@ -1667,7 +1671,14 @@ document.addEventListener("DOMContentLoaded", () => {
     bilValg.addEventListener("change", () => {
       const valgtOption = bilValg.options[bilValg.selectedIndex];
       window.aktivBilId = bilValg.value || "";
-      window.aktivBilNavn = valgtOption ? valgtOption.textContent : "";
+      let bilNavn = valgtOption ? valgtOption.textContent : "";
+      if ((!bilNavn || bilNavn === String(bilValg.value) || /^\d+$/.test(String(bilNavn).trim())) && Array.isArray(window.biler)) {
+        const bil = window.biler.find(b => String(b.id) === String(bilValg.value));
+        if (bil) bilNavn = `${bil.navn || bil.name || bil.bilnavn || "Bil"}${(bil.regnr || bil.registreringsnummer) ? " - " + (bil.regnr || bil.registreringsnummer) : ""}`;
+      }
+      window.aktivBilNavn = bilNavn;
+      localStorage.setItem("aktivBilId", window.aktivBilId);
+      localStorage.setItem("aktivBilNavn", window.aktivBilNavn || "");
       oppdaterAktivBilVisning();
       fyllVarevalgFraAktivBil();
     });

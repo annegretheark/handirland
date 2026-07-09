@@ -137,6 +137,8 @@
   }
 
   function showApp() {
+    document.documentElement.classList.remove('hand-role-locking');
+    document.documentElement.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready');
     var app = $('appSide');
     show(app);
     if (app) {
@@ -201,8 +203,8 @@
     return false;
   }
 
-  function visLogin() { show($('loginSide')); hide($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(); }
-  function visNyttPassord() { hide($('loginSide')); show($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(); }
+  function visLogin() { document.documentElement.classList.remove('hand-role-locking'); document.documentElement.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready'); show($('loginSide')); hide($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(true); }
+  function visNyttPassord() { document.documentElement.classList.remove('hand-role-locking'); document.documentElement.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready'); hide($('loginSide')); show($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(true); }
 
   async function visApp() {
     hide($('loginSide'));
