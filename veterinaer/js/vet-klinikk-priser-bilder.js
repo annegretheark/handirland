@@ -38,19 +38,46 @@ function oppdaterAdminKlinikkSynlighet() {
   oppdaterVetMenySynlighet();
 }
 
-function visKlinikkLogoPreview(url) {
+async function visKlinikkLogoPreview(url) {
   const preview = document.getElementById("klinikkLogoPreview");
   if (!preview) return;
 
-  if (url) {
-    preview.src = url;
-    preview.classList.remove("skjult");
-    preview.style.display = "";
-  } else {
+  const originalUrl = String(url || "").trim();
+  if (!originalUrl) {
     preview.removeAttribute("src");
     preview.classList.add("skjult");
     preview.style.display = "none";
+    return;
   }
+
+  let visningsUrl = originalUrl;
+  try {
+    // logo_url kan være en utloepet Supabase signed URL. Filstien i URL-en er
+    // fortsatt gyldig, saa lag en ny signed URL hver gang logoen vises.
+    const parsed = window.VetSecureMedia?.parseStorageUrl?.(originalUrl);
+    if (parsed?.path) {
+      visningsUrl = await window.VetSecureMedia.signedUrl(parsed.bucket || VET_LOGO_BUCKET, parsed.path) || originalUrl;
+      preview.dataset.vetStorageBucket = parsed.bucket || VET_LOGO_BUCKET;
+      preview.dataset.vetStoragePath = parsed.path;
+    }
+  } catch (e) {
+    console.warn("Kunne ikke fornye klinikklogo-URL:", e);
+  }
+
+  preview.onerror = async function() {
+    if (preview.__vetLogoRetry) return;
+    const bucket = preview.dataset.vetStorageBucket || VET_LOGO_BUCKET;
+    const path = preview.dataset.vetStoragePath || "";
+    if (!path || !window.VetSecureMedia?.signedUrl) return;
+    preview.__vetLogoRetry = true;
+    const nyUrl = await window.VetSecureMedia.signedUrl(bucket, path);
+    if (nyUrl) preview.src = nyUrl;
+    setTimeout(() => { preview.__vetLogoRetry = false; }, 2000);
+  };
+
+  preview.src = visningsUrl;
+  preview.classList.remove("skjult");
+  preview.style.display = "";
 }
 
 function forhåndsvisKlinikkLogo() {
@@ -71,7 +98,7 @@ async function lastOppKlinikkLogo(klinikkId) {
 
   const filtype = (fil.name || "").split(".").pop() || "png";
   const tryggExt = String(filtype).toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
-  const sti = `${klinikkId}/logo.${tryggExt}`;
+  const sti = (window.VetSecureMedia ? VetSecureMedia.makePrivatePath("logo", klinikkId, "logo." + tryggExt) : `${klinikkId}/logo.${tryggExt}`);
 
   const { error: uploadError } = await supabaseClient.storage
     .from(VET_LOGO_BUCKET)
@@ -86,11 +113,8 @@ async function lastOppKlinikkLogo(klinikkId) {
     return null;
   }
 
-  const { data } = supabaseClient.storage
-    .from(VET_LOGO_BUCKET)
-    .getPublicUrl(sti);
-
-  return data?.publicUrl || null;
+  const signedLogo = window.VetSecureMedia ? await VetSecureMedia.signedUrl(VET_LOGO_BUCKET, sti) : null;
+  return signedLogo || null;
 }
 
 function hentValgtKlinikk() {
@@ -185,9 +209,31 @@ function hentValgteJournalBilder() {
 
 function oppdaterJournalBildeInfo() {
   const el = document.getElementById("journalBildeInfo");
-  if (!el) return;
-  const antall = hentValgteJournalBilder().length;
-  el.textContent = antall ? `${antall} bilde(r) valgt.` : "Ingen bilder valgt.";
+  const preview = document.getElementById("journalBildePreview");
+  const filer = hentValgteJournalBilder();
+  if (el) el.textContent = filer.length ? `${filer.length} bilde(r) valgt.` : "Ingen bilder valgt.";
+
+  if (!preview) return;
+  preview.innerHTML = "";
+  if (!filer.length) return;
+
+  filer.slice(0, 6).forEach((fil) => {
+    if (!fil || !String(fil.type || "").startsWith("image/")) return;
+    const url = URL.createObjectURL(fil);
+    const wrap = document.createElement("div");
+    wrap.className = "journal-bilde-kort";
+    const img = document.createElement("img");
+    img.className = "journal-bilde-preview";
+    img.alt = fil.name || "Valgt journalbilde";
+    img.src = url;
+    img.onload = () => { try { URL.revokeObjectURL(url); } catch(e) {} };
+    const txt = document.createElement("div");
+    txt.className = "lite";
+    txt.textContent = fil.name || "Bilde";
+    wrap.appendChild(img);
+    wrap.appendChild(txt);
+    preview.appendChild(wrap);
+  });
 }
 
 function nullstillJournalBilder() {
@@ -196,6 +242,8 @@ function nullstillJournalBilder() {
   if (galleri) galleri.value = "";
   if (kamera) kamera.value = "";
   vetSett("journalBildeTekst", "");
+  const preview = document.getElementById("journalBildePreview");
+  if (preview) preview.innerHTML = "";
   oppdaterJournalBildeInfo();
 }
 
@@ -208,7 +256,7 @@ async function lagreJournalBilder(journalId) {
 
   for (const fil of filer) {
     const filnavn = vetTryggFilnavn(fil.name || "journalbilde.jpg");
-    const sti = `${journalId}/${Date.now()}_${Math.random().toString(16).slice(2)}_${filnavn}`;
+    const sti = window.VetSecureMedia ? VetSecureMedia.makePrivatePath("journal", journalId, filnavn) : `${journalId}/${Date.now()}_${Math.random().toString(16).slice(2)}_${filnavn}`;
 
     const { error: uploadError } = await supabaseClient.storage
       .from(VET_BILDE_BUCKET)
@@ -223,16 +271,17 @@ async function lagreJournalBilder(journalId) {
       return false;
     }
 
-    const { data: publicData } = supabaseClient.storage
-      .from(VET_BILDE_BUCKET)
-      .getPublicUrl(sti);
+    const signedUrl = window.VetSecureMedia ? await VetSecureMedia.signedUrl(VET_BILDE_BUCKET, sti) : null;
 
     rader.push({
       journal_id: journalId,
       filnavn: fil.name || filnavn,
-      bilde_url: publicData?.publicUrl || null,
+      bilde_url: signedUrl || null,
+      bilde_path: sti,
+      storage_bucket: VET_BILDE_BUCKET,
       bildetekst
     });
+    if (window.vetLagreAudit) vetLagreAudit('IMAGE_UPLOAD', { table_name:'vet_journal_bilder', row_pk:String(journalId), storage_bucket:VET_BILDE_BUCKET, storage_path:sti });
   }
 
   if (!rader.length) return true;
@@ -287,7 +336,7 @@ function tegnJournalBehandlingListe() {
   }).join("");
 }
 
-function leggTilJournalBehandling() {
+async function leggTilJournalBehandling() {
   vetMelding("journalMelding", "");
 
   const id = vetTekst("journalPrisValg");
@@ -311,19 +360,57 @@ function leggTilJournalBehandling() {
     return;
   }
 
-  vetJournalBehandlingerTemp.push({
+  const behandling = {
     pris_id: p.id,
     navn: p.navn || "Behandling",
     type: p.type || "fastpris",
     antall,
     pris: Number(p.pris || 0)
-  });
+  };
+
+  vetJournalBehandlingerTemp.push(behandling);
 
   vetSett("journalPrisValg", "");
   vetSett("journalBehandlingAntall", "1");
 
-  tegnJournalBehandlingListe();
-  oppdaterJournalSum();
+  const dyrValgt = vetTekst("journalDyrValg");
+
+  // Mobilflyt: hvis dyr er valgt autolagres journalen.
+  // Ikke tegn midlertidig behandlingskort først, fordi lagreJournal nullstiller skjemaet.
+  // Det var årsaken til at behandlingen blinket fram og forsvant.
+  if (dyrValgt && typeof lagreJournal === "function") {
+    const liste = document.getElementById("journalBehandlingListe");
+    const sum = Number(behandling.antall || 0) * Number(behandling.pris || 0);
+    if (liste) {
+      liste.innerHTML = `
+        <div class="listekort vet-autolagrer-behandling">
+          <strong>Lagrer behandling ...</strong><br>
+          <span class="lite">${String(behandling.navn || "Behandling").replaceAll("<", "&lt;")} - ${formaterKr(behandling.antall)} x ${formaterKr(behandling.pris)} kr = ${formaterKr(sum)} kr eks. mva</span>
+        </div>`;
+    }
+    oppdaterJournalSum();
+    vetMelding("journalMelding", "Lagrer journal automatisk ...");
+    try {
+      const journalId = await lagreJournal();
+      if (liste) {
+        liste.innerHTML = `
+          <div class="listekort vet-behandling-lagret">
+            <strong>Behandling lagret</strong><br>
+            <span class="lite">${String(behandling.navn || "Behandling").replaceAll("<", "&lt;")} - ${formaterKr(behandling.antall)} x ${formaterKr(behandling.pris)} kr = ${formaterKr(sum)} kr eks. mva</span>
+            ${journalId ? `<br><span class="lite">Lagret i journalen.</span>` : ""}
+          </div>`;
+      }
+      try { if (typeof window.vetVisBehandlingLagret === "function") window.vetVisBehandlingLagret(behandling, journalId); } catch(e) {}
+      vetMelding("journalMelding", "Behandling lagret automatisk.");
+    } catch (e) {
+      tegnJournalBehandlingListe();
+      vetMelding("journalMelding", "Behandling lagt til, men automatisk lagring feilet: " + (e?.message || e));
+    }
+  } else {
+    tegnJournalBehandlingListe();
+    oppdaterJournalSum();
+    vetMelding("journalMelding", "Behandling lagt til. Velg dyreeier og dyr for automatisk lagring.");
+  }
 }
 
 function fjernJournalBehandling(index) {
@@ -742,4 +829,186 @@ function fyllPrisValg() {
   document.addEventListener("DOMContentLoaded", kobleKlinikkKnapper);
   window.addEventListener("load", kobleKlinikkKnapper);
   setTimeout(kobleKlinikkKnapper, 300);
+})();
+
+/* === SYSADM / UNDERKLINIKK FIX 2026-07-07 ===
+   - Greknuts/systemadmin skal alltid se alle klinikker.
+   - Klinikkadmin kan opprette underklinikk fra Klinikk og brukere.
+   - Ny underklinikk får aktiv klinikk som overordnet der databasen har slik kolonne.
+   - Etter lagring kan lokal admin opprettes på valgt underklinikk. */
+(function () {
+  function erSys() {
+    try { return window.vetErSystemAdmin === true || vetErSystemAdmin === true; } catch(e) { return false; }
+  }
+  function erAdm() {
+    try { return typeof erKlinikkAdmin === "function" && erKlinikkAdmin() && !(typeof erVetVisningVanlig === "function" && erVetVisningVanlig()); } catch(e) { return false; }
+  }
+  function esc(v) {
+    return String(v ?? "")
+      .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+  }
+  function aktivId() {
+    try { return vetAktivKlinikkId || window.vetAktivKlinikkId || ""; } catch(e) { return ""; }
+  }
+  function settAktivKlinikk(k) {
+    if (!k) return;
+    try { vetAktivKlinikkId = k.id || vetAktivKlinikkId; vetAktivKlinikk = k; } catch(e) {}
+    try { window.vetAktivKlinikkId = k.id || window.vetAktivKlinikkId; window.vetAktivKlinikk = k; } catch(e) {}
+  }
+
+  window.nyUnderklinikk = function nyUnderklinikk() {
+    if (!erAdm()) {
+      vetMelding("klinikkMelding", "Kun systemadmin/klinikkadmin kan opprette underklinikk.");
+      return;
+    }
+    const overordnet = aktivId();
+    try { window.vetOppretterUnderklinikk = !erSys() && !!overordnet; } catch(e) {}
+    vetSett("klinikkId", "");
+    vetSett("klinikkNavn", "");
+    vetSett("konsernNavn", (vetAktivKlinikk && (vetAktivKlinikk.konsern_navn || vetAktivKlinikk.navn)) || "");
+    vetSett("klinikkTelefon", "");
+    vetSett("klinikkEpost", "");
+    vetSett("klinikkAdresse", "");
+    vetSett("klinikkKmPris", (vetAktivKlinikk && vetAktivKlinikk.km_pris) || "5.30");
+    vetSett("klinikkVippsNr", "");
+    vetSett("klinikkVippsTil", "");
+    if (typeof visKlinikkLogoPreview === "function") visKlinikkLogoPreview("");
+    vetMelding("klinikkMelding", overordnet ? "Ny underklinikk: fyll ut og trykk Lagre klinikk. Opprett deretter lokal admin under Brukere." : "Ny klinikk: fyll ut og trykk Lagre klinikk.");
+    if (typeof tegnKlinikkBrukere === "function") tegnKlinikkBrukere([]);
+  };
+
+  const originalLastKlinikker = typeof lastKlinikker === "function" ? lastKlinikker : null;
+  lastKlinikker = window.lastKlinikker = async function lastKlinikkerSysUnderFix() {
+    let query = supabaseClient.from("vet_klinikker").select("*").order("navn", { ascending: true });
+    if (!erSys() && !erAdm()) query = filtrerKlinikkQuery(query, "id");
+    const { data, error } = await query;
+    if (error) {
+      if (originalLastKlinikker) return originalLastKlinikker();
+      vetMelding("klinikkMelding", "Feil ved henting av klinikker: " + error.message);
+      return;
+    }
+    const egen = aktivId();
+    vetKlinikker = (data || []).filter(k => {
+      if (erSys()) return true;
+      if (!erAdm()) return String(k.id) === String(egen);
+      return String(k.id) === String(egen) ||
+        String(k.parent_klinikk_id || "") === String(egen) ||
+        String(k.overordnet_klinikk_id || "") === String(egen) ||
+        String(k.hovedklinikk_id || "") === String(egen);
+    });
+    if (typeof tegnKlinikker === "function") tegnKlinikker();
+  };
+
+  const originalLagreKlinikk = window.lagreKlinikk;
+  window.lagreKlinikk = async function lagreKlinikkMedUnderklinikk() {
+    vetMelding("klinikkMelding", "");
+    if (!erAdm()) {
+      vetMelding("klinikkMelding", "Du har ikke tilgang til å lagre klinikkoppsett.");
+      return;
+    }
+    const navn = vetTekst("klinikkNavn");
+    if (!navn) {
+      vetMelding("klinikkMelding", "Skriv klinikknavn før du lagrer.");
+      return;
+    }
+
+    const id = vetTekst("klinikkId");
+    const parentId = (!id && !erSys() && aktivId()) ? aktivId() : null;
+    const baseRad = {
+      navn,
+      konsern_navn: vetTekst("konsernNavn") || null,
+      telefon: vetTekst("klinikkTelefon") || null,
+      epost: vetTekst("klinikkEpost") || null,
+      adresse: vetTekst("klinikkAdresse") || null,
+      km_pris: (typeof vetTall === "function" ? vetTall("klinikkKmPris") : Number(vetTekst("klinikkKmPris"))) || 5.30
+    };
+    const vippsFelter = {
+      vipps_nr: vetTekst("klinikkVippsNr") || null,
+      vipps_til: vetTekst("klinikkVippsTil") || null
+    };
+    const parentFelter = parentId ? {
+      parent_klinikk_id: parentId,
+      overordnet_klinikk_id: parentId,
+      hovedklinikk_id: parentId
+    } : {};
+
+    async function lagreMed(rad) {
+      if (id) {
+        return await supabaseClient.from("vet_klinikker").update(rad).eq("id", id).select("*").single();
+      }
+      return await supabaseClient.from("vet_klinikker").insert(rad).select("*").single();
+    }
+
+    let forsok = [ { ...baseRad, ...vippsFelter, ...parentFelter } ];
+    if (parentId) forsok.push({ ...baseRad, ...vippsFelter, parent_klinikk_id: parentId });
+    if (parentId) forsok.push({ ...baseRad, ...vippsFelter });
+    forsok.push({ ...baseRad });
+
+    let res = null;
+    for (const rad of forsok) {
+      res = await lagreMed(rad);
+      if (!res.error) break;
+      const msg = String(res.error.message || "").toLowerCase();
+      if (!(msg.includes("column") || msg.includes("schema") || msg.includes("vipps") || msg.includes("overordnet") || msg.includes("parent") || msg.includes("hovedklinikk"))) break;
+    }
+    if (res && res.error) {
+      vetMelding("klinikkMelding", "Feil ved lagring av klinikk: " + res.error.message);
+      return;
+    }
+
+    let lagret = res && res.data;
+    if (lagret && lagret.id) {
+      vetSett("klinikkId", lagret.id);
+      settAktivKlinikk(lagret);
+      try {
+        if (typeof lastOppKlinikkLogo === "function") {
+          const logoUrl = await lastOppKlinikkLogo(lagret.id);
+          if (logoUrl) {
+            const logoRes = await supabaseClient.from("vet_klinikker").update({ logo_url: logoUrl }).eq("id", lagret.id).select("*").single();
+            if (!logoRes.error && logoRes.data) { lagret = logoRes.data; settAktivKlinikk(lagret); }
+          }
+        }
+      } catch(e) { console.warn("Logo ble ikke lagret:", e); }
+    }
+    try { window.vetOppretterUnderklinikk = false; } catch(e) {}
+    vetMelding("klinikkMelding", parentId ? "Underklinikk lagret. Opprett lokal admin under Brukere på klinikk." : "Klinikk lagret.");
+    await lastKlinikker();
+    if (typeof fyllKlinikkSkjemaMedAktivKlinikk === "function") fyllKlinikkSkjemaMedAktivKlinikk();
+    if (typeof lastKlinikkBrukere === "function") await lastKlinikkBrukere();
+  };
+
+  const originalTegnKlinikker = typeof tegnKlinikker === "function" ? tegnKlinikker : null;
+  tegnKlinikker = window.tegnKlinikker = function tegnKlinikkerUnderFix() {
+    const liste = document.getElementById("klinikkListe");
+    if (!liste) return;
+    if (!vetKlinikker || !vetKlinikker.length) {
+      liste.innerHTML = '<p class="lite">Ingen klinikker registrert ennå.</p>';
+      return;
+    }
+    liste.innerHTML = vetKlinikker.map(k => {
+      const erUnder = k.parent_klinikk_id || k.overordnet_klinikk_id || k.hovedklinikk_id;
+      return '<button type="button" class="listekort vet-klinikk-kort" onclick="redigerKlinikk(\'' + esc(k.id) + '\')" style="width:100%;display:block;text-align:left;cursor:pointer;margin-bottom:10px;">' +
+        '<strong>' + esc(k.navn || 'Klinikk') + '</strong>' + (erUnder ? ' <span class="lite">underklinikk</span>' : '') + '<br>' +
+        '<span class="lite">' + esc(k.telefon || '') + (k.epost ? ' · ' + esc(k.epost) : '') + '</span><br>' +
+        '<span class="lite">Klikk for klinikkoppsett og lokale adminer</span>' +
+        '</button>';
+    }).join('');
+  };
+
+  function monterUnderklinikkKnapp() {
+    const lagre = document.getElementById("lagreKlinikkKnapp");
+    if (!lagre || document.getElementById("nyUnderklinikkKnapp")) return;
+    const btn = document.createElement("button");
+    btn.id = "nyUnderklinikkKnapp";
+    btn.type = "button";
+    btn.className = "secondary";
+    btn.style.marginRight = "8px";
+    btn.textContent = "Ny underklinikk";
+    btn.addEventListener("click", function (e) { e.preventDefault(); window.nyUnderklinikk(); });
+    lagre.parentNode.insertBefore(btn, lagre);
+  }
+  document.addEventListener("DOMContentLoaded", monterUnderklinikkKnapp);
+  window.addEventListener("load", monterUnderklinikkKnapp);
+  setTimeout(monterUnderklinikkKnapp, 300);
 })();

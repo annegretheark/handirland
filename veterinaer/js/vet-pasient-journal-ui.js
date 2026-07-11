@@ -1,3 +1,4 @@
+window.VET_PASIENT_JOURNAL_UI_VERSION = "20260711-flat-animal-list-final";
 /* Rett i Lomma Veterinær: stabil pasient/journal-flyt
    2026-06-12 layoutfix
    Lastes SIST fra index.html.
@@ -39,15 +40,31 @@
   }
   function eiere(){ return arr("vetDyreeiere").slice().sort((a,b)=>String(a.navn||"").localeCompare(String(b.navn||""),"nb")); }
   function dyr(){ return arr("vetDyr").slice().sort((a,b)=>String(a.navn||"").localeCompare(String(b.navn||""),"nb")); }
-  function journal(){ return arr("vetJournal").slice(); }
+  function journalErArkivert(j){
+    return j?.arkivert === true || j?.aktiv === false || j?.slettet === true ||
+      String(j?.status || "").toLowerCase() === "arkivert" ||
+      !!j?.arkivert_at || !!j?.slettet_at;
+  }
+  function journalAlle(){ return arr("vetJournal").slice(); }
+  function journal(){ return journalAlle().filter(j => !journalErArkivert(j)); }
+  function journalArkiv(){ return journalAlle().filter(j => journalErArkivert(j)); }
   function finnEier(id){ return eiere().find(e => String(e.id||"") === String(id||"")) || null; }
   function finnDyr(id){ return dyr().find(d => String(d.id||"") === String(id||"")) || null; }
-  function finnJournal(id){ return journal().find(j => String(j.id||"") === String(id||"")) || null; }
+  function finnJournal(id){
+    const key = String(id || "");
+    const cached = window.__vetJournalRadCache && window.__vetJournalRadCache[key];
+    if (cached) return cached;
+    return journalAlle().find(j => String(j.id || "") === key) || null;
+  }
   function dyrForEier(eierId){ return dyr().filter(d => String(eierIdForDyr(d)) === String(eierId || "")); }
+  function sorterJournalListe(liste){
+    return liste.sort((a,b)=>String(b.dato||"").localeCompare(String(a.dato||"")) || String(b.created_at||"").localeCompare(String(a.created_at||"")));
+  }
   function journalForDyr(dyrId){
-    return journal()
-      .filter(j => String(j.dyr_id || j.vet_dyr?.id || "") === String(dyrId || ""))
-      .sort((a,b)=>String(b.dato||"").localeCompare(String(a.dato||"")) || String(b.created_at||"").localeCompare(String(a.created_at||"")));
+    return sorterJournalListe(journal().filter(j => String(j.dyr_id || j.vet_dyr?.id || "") === String(dyrId || "")));
+  }
+  function arkivJournalForDyr(dyrId){
+    return sorterJournalListe(journalArkiv().filter(j => String(j.dyr_id || j.vet_dyr?.id || "") === String(dyrId || "")));
   }
 
   function cssOnce(){
@@ -91,6 +108,9 @@
       #eierSide .vet-beh-head{border:1px solid #374151!important;border-radius:6px!important;background:#202528!important;}
       #eierSide .vet-beh-main{flex-direction:column!important;align-items:flex-start!important;gap:2px!important;}
       #eierSide .vet-tom{padding:9px 10px!important;color:#cbd5e1!important;font-size:14px!important;}
+      #eierSide .vet-arkiv-detaljer{margin-top:10px!important;border-top:1px dashed #64748b!important;padding-top:8px!important;}
+      #eierSide .vet-arkiv-detaljer summary{cursor:pointer!important;color:#cbd5e1!important;font-weight:700!important;margin-bottom:6px!important;}
+      #eierSide .vet-beh-arkivert .vet-beh-head{opacity:.78!important;border-style:dashed!important;}
 
       #eierSide .vet-journal-apnet{
         margin:10px 0!important;padding:12px!important;border:2px solid #2563eb!important;border-radius:10px!important;
@@ -114,7 +134,17 @@
       #eierSide .vet-beh-wrap .vet-journal-bilderad img{width:92px!important;height:68px!important;}
       #eierSide .vet-beh-wrap .vet-journal-grid{grid-template-columns:72px minmax(0,1fr)!important;gap:3px 8px!important;margin:5px 0!important;}
       #eierSide .vet-beh-wrap .vet-journal-blokk{margin-top:5px!important;padding:6px!important;}
-      @media(max-width:700px){
+
+      #eierSide .vet-flat-list{display:grid!important;gap:6px!important;margin-top:10px!important;}
+      #eierSide .vet-flat-row{display:grid!important;grid-template-columns:64px minmax(130px,1.1fr) minmax(110px,.8fr) minmax(150px,1fr) auto!important;gap:10px!important;align-items:center!important;width:100%!important;box-sizing:border-box!important;padding:8px 10px!important;border:1px solid #374151!important;border-radius:8px!important;background:#151b20!important;color:#f8fafc!important;cursor:pointer!important;text-align:left!important;}
+      #eierSide .vet-flat-row:hover,#eierSide .vet-flat-row:focus-within{background:#202a31!important;border-color:#3b82f6!important;}
+      #eierSide .vet-flat-thumb{width:56px!important;height:48px!important;object-fit:cover!important;border-radius:7px!important;border:1px solid #64748b!important;background:#020617!important;}
+      #eierSide .vet-flat-placeholder{width:56px!important;height:48px!important;display:flex!important;align-items:center!important;justify-content:center!important;border-radius:7px!important;border:1px dashed #64748b!important;background:#020617!important;color:#94a3b8!important;font-size:20px!important;}
+      #eierSide .vet-flat-name{font-weight:800!important;font-size:15px!important;}
+      #eierSide .vet-flat-meta{font-size:13px!important;color:#cbd5e1!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}
+      #eierSide .vet-flat-image-button{width:auto!important;margin:0!important;padding:7px 10px!important;white-space:nowrap!important;font-size:13px!important;}
+      #eierSide .vet-flat-detail{grid-column:1/-1!important;margin-top:-2px!important;}
+      @media(max-width:700px){#eierSide .vet-flat-row{grid-template-columns:58px minmax(0,1fr) auto!important;}#eierSide .vet-flat-art,#eierSide .vet-flat-owner{grid-column:2!important;}#eierSide .vet-flat-image-button{grid-column:3!important;grid-row:1/span 3!important;}
         #eierSide .vet-eier-head,#eierSide .vet-dyr-head,#eierSide .vet-beh-head{flex-direction:column!important;align-items:flex-start!important;}
         #eierSide .vet-journal-grid{grid-template-columns:1fr!important;}
         #eierSide .vet-journal-bilderad a,#eierSide .vet-journal-bilderad img,#eierSide .vet-journal-bildetom{width:100%!important;height:auto!important;min-height:120px!important;}
@@ -123,8 +153,14 @@
     document.head.appendChild(s);
   }
 
-  async function hentJournalBilder(journalId){
-    const j = finnJournal(journalId);
+  async function hentJournalBilder(journalPostEllerId){
+    const journalId = typeof journalPostEllerId === "object" && journalPostEllerId
+      ? journalPostEllerId.id
+      : journalPostEllerId;
+    const j = (typeof journalPostEllerId === "object" && journalPostEllerId)
+      ? journalPostEllerId
+      : (window.__vetJournalRadCache?.[String(journalId || "")] || finnJournal(journalId));
+
     let bilder = [];
     if (j) {
       bilder = [].concat(j.vet_journal_bilder || []).concat(j.bilder || []);
@@ -134,62 +170,103 @@
     }
     if (bilder.length) return bilder;
     if (!journalId || !window.supabaseClient) return [];
-    try {
-      const r = await supabaseClient.from("vet_journal_bilder").select("*").eq("journal_id", journalId).order("created_at", { ascending:true });
-      if (!r.error && Array.isArray(r.data)) return r.data;
-    } catch(e) { console.warn("Kunne ikke hente journalbilder:", e); }
-    return [];
+
+    const r = await supabaseClient
+      .from("vet_journal_bilder")
+      .select("*")
+      .eq("journal_id", journalId)
+      .order("created_at", { ascending:true });
+    if (r.error) throw new Error("Kunne ikke hente journalbilder: " + (r.error.message || String(r.error)));
+    return Array.isArray(r.data) ? r.data : [];
   }
-  async function hentJournalVarer(journalId){
-    const j = finnJournal(journalId);
+  async function hentJournalVarer(journalPostEllerId){
+    const journalId = typeof journalPostEllerId === "object" && journalPostEllerId
+      ? journalPostEllerId.id
+      : journalPostEllerId;
+    const j = (typeof journalPostEllerId === "object" && journalPostEllerId)
+      ? journalPostEllerId
+      : (window.__vetJournalRadCache?.[String(journalId || "")] || finnJournal(journalId));
     if (j?.vet_journal_varer?.length) return j.vet_journal_varer;
     if (!journalId || !window.supabaseClient) return [];
-    try {
-      const r = await supabaseClient.from("vet_journal_varer").select("*").eq("journal_id", journalId);
-      if (!r.error && Array.isArray(r.data)) return r.data;
-    } catch(e) {}
-    return [];
+    const r = await supabaseClient.from("vet_journal_varer").select("*").eq("journal_id", journalId);
+    if (r.error) throw new Error("Kunne ikke hente journalvarer: " + (r.error.message || String(r.error)));
+    return Array.isArray(r.data) ? r.data : [];
   }
-  function bilderHtml(bilder, d){
-    if (bilder && bilder.length) {
-      const html = bilder.map(b => {
-        const url = b.bilde_url || b.url || b.foto_url || b.image_url || "";
-        if (!url) return "";
-        return `<a href="${esc(url)}" target="_blank" rel="noopener">
-          <img src="${esc(url)}" alt="${esc(b.bildetekst || b.filnavn || "Journalbilde")}">
-          <span class="lite">${esc(b.bildetekst || b.filnavn || "")}</span>
-        </a>`;
-      }).join("");
-      if (html) return `<div class="vet-journal-bilderad">${html}</div>`;
+  async function tryggMediaUrl(rad, standardBucket){
+    rad = rad || {};
+    const bucket = rad.storage_bucket || rad.bucket || standardBucket || "vet-bilder";
+    const path = rad.bilde_path || rad.storage_path || rad.path || "";
+
+    if (path && window.VetSecureMedia?.signedUrl) {
+      try {
+        const signed = await window.VetSecureMedia.signedUrl(bucket, path);
+        if (signed) return signed;
+      } catch (e) {
+        console.warn("Kunne ikke signere bilde", { bucket, path, error:e });
+      }
     }
-    const profil = dyrBildeUrl(d);
+
+    const eksisterende = rad.bilde_url || rad.url || rad.foto_url || rad.image_url || "";
+    if (eksisterende && window.VetSecureMedia?.parseStorageUrl && window.VetSecureMedia?.signedUrl) {
+      try {
+        const parsed = window.VetSecureMedia.parseStorageUrl(eksisterende);
+        if (parsed?.path) {
+          const signed = await window.VetSecureMedia.signedUrl(parsed.bucket || bucket, parsed.path);
+          if (signed) return signed;
+        }
+      } catch (e) {
+        console.warn("Kunne ikke fornye eksisterende bilde-URL", e);
+      }
+    }
+    return eksisterende;
+  }
+
+  async function bilderHtml(bilder, d){
+    if (bilder && bilder.length) {
+      const kort = [];
+      for (const b of bilder) {
+        const url = await tryggMediaUrl(b, "vet-bilder");
+        if (!url) continue;
+        kort.push(`<a href="${esc(url)}" target="_blank" rel="noopener" data-vet-storage-bucket="${esc(b.storage_bucket || "vet-bilder")}" data-vet-storage-path="${esc(b.bilde_path || b.storage_path || "")}">
+          <img src="${esc(url)}" alt="${esc(b.bildetekst || b.filnavn || "Journalbilde")}" data-vet-storage-bucket="${esc(b.storage_bucket || "vet-bilder")}" data-vet-storage-path="${esc(b.bilde_path || b.storage_path || "")}">
+          <span class="lite">${esc(b.bildetekst || b.filnavn || "")}</span>
+        </a>`);
+      }
+      if (kort.length) return `<div class="vet-journal-bilderad">${kort.join("")}</div>`;
+    }
+
+    const profil = await tryggMediaUrl({
+      bilde_url: dyrBildeUrl(d),
+      bilde_path: d?.bilde_path,
+      storage_bucket: d?.storage_bucket || "vet-bilder"
+    }, "vet-bilder");
     if (profil) {
-      return `<div class="vet-journal-bilderad"><a href="${esc(profil)}" target="_blank" rel="noopener">
-        <img src="${esc(profil)}" alt="${esc(d?.navn || "Journalbilde")}">
+      return `<div class="vet-journal-bilderad"><a href="${esc(profil)}" target="_blank" rel="noopener" data-vet-storage-bucket="${esc(d?.storage_bucket || "vet-bilder")}" data-vet-storage-path="${esc(d?.bilde_path || "")}">
+        <img src="${esc(profil)}" alt="${esc(d?.navn || "Journalbilde")}" data-vet-storage-bucket="${esc(d?.storage_bucket || "vet-bilder")}" data-vet-storage-path="${esc(d?.bilde_path || "")}">
         <span class="lite">Profilbilde / journalbilde</span>
       </a></div>`;
     }
-    return `<div class="vet-journal-bilderad"><div class="vet-journal-bildetom">Ingen bilder lagret</div></div>`;
+    return `<div class="vet-journal-bilderad"><div class="vet-journal-bildetom">Ingen bilder lagret eller bildefilen finnes ikke i Storage</div></div>`;
   }
   async function journalHtml(journalPost, tittel){
     if (!journalPost) {
       return `<div class="vet-journal-apnet">
-        <div class="vet-journal-topp"><strong>${esc(tittel || "Journal")}</strong><button type="button" class="secondary vet-journal-lukk" onclick="this.closest('.vet-journal-apnet')?.remove()">Lukk</button></div>
+        <div class="vet-journal-topp"><strong>${esc(tittel || "Journal")}</strong><button type="button" class="secondary vet-journal-lukk" data-vet-action="lukk-journal">Lukk</button></div>
         <div class="vet-journal-blokk">Ingen tidligere behandling finnes.</div>
       </div>`;
     }
     const d = finnDyr(journalPost.dyr_id || journalPost.vet_dyr?.id) || journalPost.vet_dyr || {};
     const e = finnEier(eierIdForDyr(d) || journalPost.dyreeier_id) || d.vet_dyreeiere || {};
-    const bilder = await hentJournalBilder(journalPost.id);
-    const varer = await hentJournalVarer(journalPost.id);
+    const bilder = await hentJournalBilder(journalPost);
+    const varer = await hentJournalVarer(journalPost);
     const varerDel = varer.length ? `<div class="vet-journal-blokk"><strong>Varer / medisiner</strong><ul>${varer.map(v => {
       const ant = Number(v.antall || 0), pris = Number(v.pris || 0), sum = Number(v.sum_eks_mva || (ant * pris));
       return `<li>${esc(v.varenavn || v.navn || "Vare")} - ${esc(ant)} x ${esc(kr(pris))} kr = ${esc(kr(sum))} kr</li>`;
     }).join("")}</ul></div>` : "";
     return `<div class="vet-journal-apnet">
-      <div class="vet-journal-topp"><strong>${esc(tittel || "Journal")}</strong><div class="vet-panel-knapper"><button type="button" onclick="return vetSamletRedigerBehandling('${esc(journalPost.id)}', event)">Rediger behandling</button><button type="button" class="secondary vet-journal-lukk" onclick="this.closest('.vet-journal-apnet')?.remove()">Lukk</button></div></div>
-      <div class="vet-journal-blokk" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;"><strong>Åpnet tidligere behandling</strong><button type="button" onclick="return vetSamletRedigerBehandling('${esc(journalPost.id)}', event)">Rediger denne behandlingen</button></div>
-      <strong>Bilder</strong>${bilderHtml(bilder, d)}
+      <div class="vet-journal-topp"><strong>${esc(tittel || "Journal")}</strong><div class="vet-panel-knapper"><button type="button" class="vet-rediger-beh-knapp" data-vet-action="rediger-behandling" data-journal-id="${esc(journalPost.id)}">Rediger behandling</button><button type="button" class="secondary vet-journal-lukk" data-vet-action="lukk-journal">Lukk</button></div></div>
+      <div class="vet-journal-blokk"><strong>Åpnet tidligere behandling</strong></div>
+      <strong>Bilder</strong>${await bilderHtml(bilder, d)}
       <div class="vet-journal-grid">
         <div>Dato</div><div>${esc(datoNo(journalPost.dato))}</div>
         <div>Dyr</div><div>${esc(d.navn || "")}</div>
@@ -208,34 +285,41 @@
   async function apneTidligereBehandling(journalId, trigger){
     cssOnce();
     const j = finnJournal(journalId);
-    if (!j) return false;
-
-    // Finn alltid raden som ble klikket. Hvis listen ble tegnet på nytt, åpne riktig eier/dyr først.
-    let host = trigger && trigger.closest ? trigger.closest(".vet-beh-wrap") : null;
-    if (!host) host = qs("vetBehWrap_" + String(journalId));
-    if (!host) {
-      const dyrId = String(j?.dyr_id || j?.vet_dyr?.id || "");
-      const d = finnDyr(dyrId);
-      if (d) {
-        valgtEierId = String(eierIdForDyr(d) || "");
-        valgtDyrId = String(d.id || "");
-        byggPasienter();
-        host = qs("vetBehWrap_" + String(journalId));
-      }
+    if (!j) {
+      console.error("Journalen finnes i den viste raden, men kunne ikke hentes", { journalId, cache: window.__vetJournalRadCache });
+      alert("Fant ikke behandlingen i journaldataene. Oppdater siden og prøv igjen.");
+      return false;
     }
-    if (!host) { alert("Finner ikke riktig behandlingsrad. Trykk på dyret på nytt og prøv igjen."); return false; }
 
-    // Fjern bare åpne journalbokser i samme dyrepanel. Ikke legg noe nederst i pasientlisten.
-    const panel = host.closest(".vet-behandling-panel") || host.parentElement || host;
+    const clicked = trigger && trigger.nodeType === 1 ? trigger : document.activeElement;
+    const row = clicked && clicked.closest
+      ? clicked.closest(".vet-behandling-linje,.vet-beh-wrap,.vet-ren-beh-wrap,.vet-start-behlinje")
+      : null;
+    const panel = row && row.closest
+      ? (row.closest(".vet-behandling-panel,.vet-ren-behandling,.vet-start-behandling") || row.parentElement)
+      : qs("eierSide");
+    if (!panel) return false;
+
     panel.querySelectorAll(".vet-journal-apnet:not(.vet-journal-inline-form)").forEach(x => x.remove());
 
-    const tmp = document.createElement("div");
-    tmp.className = "vet-journal-apnet";
-    tmp.innerHTML = '<div class="lite">Henter journal og bilder ...</div>';
-    host.appendChild(tmp);
-    tmp.outerHTML = await journalHtml(j, "Tidligere behandling");
-    const opened = host.querySelector(".vet-journal-apnet");
-    if (opened) opened.scrollIntoView({ behavior:"smooth", block:"nearest" });
+    const detail = document.createElement("div");
+    detail.className = "vet-journal-apnet";
+    detail.dataset.journalId = String(journalId || "");
+    detail.innerHTML = '<div class="lite">Henter journal og bilder ...</div>';
+
+    if (row && row.matches && row.matches("button")) row.insertAdjacentElement("afterend", detail);
+    else if (row) row.appendChild(detail);
+    else panel.appendChild(detail);
+
+    try {
+      const html = await journalHtml(j, "Tidligere behandling");
+      detail.outerHTML = window.vetSanitizeHtml ? window.vetSanitizeHtml(html) : html;
+      const opened = panel.querySelector('.vet-journal-apnet[data-journal-id="' + CSS.escape(String(journalId)) + '"]') || panel.querySelector(".vet-journal-apnet");
+      if (opened) opened.scrollIntoView({ behavior:"smooth", block:"nearest" });
+    } catch (e) {
+      console.error("Kunne ikke vise behandling", e);
+      detail.innerHTML = '<div class="vet-journal-blokk"><strong>Behandlingen kunne ikke lastes.</strong><br><span class="lite">' + esc(e?.message || e) + '</span></div>';
+    }
     return false;
   }
 
@@ -248,7 +332,7 @@
     wrap.className = "vet-journal-apnet vet-journal-inline-form";
     wrap.innerHTML = `<div class="vet-journal-topp">
       <strong>Ny behandling</strong>
-      <button type="button" class="secondary vet-journal-lukk" onclick="window.vetLukkNyBehandlingInline()">Lukk</button>
+      <button type="button" class="secondary vet-journal-lukk" data-vet-action="lukk-nybehandling">Lukk</button>
     </div>
     <div id="vetForrigeBehandlingInline" class="vet-journal-blokk">Henter forrige behandling ...</div>`;
     host.appendChild(wrap);
@@ -529,75 +613,137 @@
 
   function behandlingPanel(d){
     const linjer = journalForDyr(d.id);
+    const arkivLinjer = arkivJournalForDyr(d.id);
+    const renderJournalRad = (j, arkivert) => {
+        const tekst = String(j.notat || j.medisin_kladd || j.type || "").replace(/\s+/g," ").trim();
+        const sum = Number(j.belop_eks_mva || 0) * 1.25;
+        const arkivMeta = arkivert ? ` <span class="vet-meta">ARKIVERT${j.arkivert_at ? " " + esc(datoNo(j.arkivert_at)) : ""}</span>` : "";
+        return `<div id="vetBehWrap_${esc(j.id)}" class="vet-beh-wrap ${arkivert ? "vet-beh-arkivert" : ""}">
+          <div class="vet-beh-row">
+            <button type="button" class="vet-beh-head" data-vet-action="apne-journal" data-journal-id="${esc(j.id)}">
+              <div class="vet-beh-main"><strong>${esc(datoNo(j.dato))} · ${esc(j.type || "Behandling")}</strong>${arkivMeta}<span class="vet-meta">${esc(tekst ? (tekst.length > 130 ? tekst.slice(0,130) + "..." : tekst) : "Ingen notattekst")}</span></div>
+              <span class="vet-beh-sum">${sum ? esc(kr(sum)) + " kr" : ""}</span>
+            </button>
+            <div class="vet-panel-knapper">
+              ${arkivert ? "" : `<button type="button" class="secondary vet-rediger-beh-knapp" data-vet-action="rediger-behandling" data-journal-id="${esc(j.id)}">Rediger</button><button type="button" class="danger vet-arkiver-beh-knapp" data-vet-action="arkiver-journal" data-journal-id="${esc(j.id)}">Arkiver</button>`}
+            </div>
+          </div>
+        </div>`;
+      };
     return `<div id="vetBehandlingPanel_${esc(d.id)}" class="vet-behandling-panel">
       <div class="vet-panel-topp">
         <div><strong>${esc(d.navn || "Dyr")} - tidligere behandlinger</strong>
           <div class="lite">Eier: ${esc(finnEier(eierIdForDyr(d))?.navn || "")} | ${esc(d.art || "")} | ${esc(d.rase || "")}</div>
         </div>
         <div class="vet-panel-knapper">
-<button type="button" class="vet-nybehandling-radknapp" data-dyr-id="${esc(d.id)}" onclick="return vetSamletNyBehandling('${esc(d.id)}', event)">Ny behandling</button>
-<button type="button" class="secondary" onclick="try{redigerDyr('${esc(d.id)}')}catch(e){}">Rediger dyr</button>
+<button type="button" class="vet-nybehandling-radknapp" data-vet-action="ny-behandling" data-dyr-id="${esc(d.id)}">Ny behandling</button>
+<button type="button" class="secondary" data-vet-action="rediger-dyr" data-dyr-id="${esc(d.id)}">Rediger dyr</button>
         </div>
       </div>
-      ${linjer.length ? linjer.map(j => {
-        const tekst = String(j.notat || j.medisin_kladd || j.type || "").replace(/\s+/g," ").trim();
-        const sum = Number(j.belop_eks_mva || 0) * 1.25;
-        return `<div id="vetBehWrap_${esc(j.id)}" class="vet-beh-wrap">
-          <div class="vet-beh-row">
-            <button type="button" class="vet-beh-head" onclick="event.preventDefault();event.stopPropagation();return vetSamletApneJournal('${esc(j.id)}', event)">
-              <div class="vet-beh-main"><strong>${esc(datoNo(j.dato))} · ${esc(j.type || "Behandling")}</strong><span class="vet-meta">${esc(tekst ? (tekst.length > 130 ? tekst.slice(0,130) + "..." : tekst) : "Ingen notattekst")}</span></div>
-              <span class="vet-beh-sum">${sum ? esc(kr(sum)) + " kr" : ""}</span>
-            </button>
-            <button type="button" class="secondary vet-rediger-beh-knapp" onclick="return vetSamletRedigerBehandling('${esc(j.id)}', event)">Rediger</button>
-          </div>
-        </div>`;
-      }).join("") : '<div class="vet-tom">Ingen behandlinger på dette dyret ennå.</div>'}
+      ${linjer.length ? linjer.map(j => renderJournalRad(j, false)).join("") : '<div class="vet-tom">Ingen aktive behandlinger på dette dyret ennå.</div>'}
+      ${arkivLinjer.length ? `<details class="vet-arkiv-detaljer"><summary>Arkiv (${arkivLinjer.length})</summary>${arkivLinjer.map(j => renderJournalRad(j, true)).join("")}</details>` : ""}
     </div>`;
+  }
+
+  function flatOwnerName(d){
+    return d?.vet_dyreeiere?.navn || d?.dyreeier?.navn || finnEier(eierIdForDyr(d))?.navn || "Ikke registrert";
+  }
+  async function flatAnimalImageUrl(d){
+    const direct = dyrBildeUrl(d);
+    const path = d?.bilde_path || d?.profilbilde_path || d?.storage_path || "";
+    const bucket = d?.storage_bucket || d?.bilde_bucket || "vet-bilder";
+    if (path) {
+      try {
+        if (window.VetSecureMedia?.signedUrl) {
+          const signed = await window.VetSecureMedia.signedUrl(bucket, String(path).replace(/^\/+/, ""));
+          if (signed) return signed;
+        }
+        if (window.supabaseClient?.storage) {
+          const { data, error } = await window.supabaseClient.storage.from(bucket).createSignedUrl(String(path).replace(/^\/+/, ""), 3600);
+          if (!error && data?.signedUrl) return data.signedUrl;
+        }
+      } catch(e) { console.warn("Kunne ikke hente dyrebilde", d?.id, e); }
+    }
+    return direct || "";
+  }
+  async function hydrateFlatAnimalImages(list){
+    for (const d of list) {
+      const holder = document.querySelector('.vet-flat-row[data-dyr-id="' + CSS.escape(String(d.id || "")) + '"] [data-vet-flat-image]');
+      const btn = document.querySelector('.vet-flat-row[data-dyr-id="' + CSS.escape(String(d.id || "")) + '"] .vet-flat-image-button');
+      if (!holder) continue;
+      const url = await flatAnimalImageUrl(d);
+      if (!url) { if (btn) btn.disabled = true; continue; }
+      holder.innerHTML = '<img class="vet-flat-thumb" src="' + esc(url) + '" alt="Bilde av ' + esc(d.navn || "dyr") + '" data-full-url="' + esc(url) + '" loading="lazy">';
+      if (btn) { btn.disabled = false; btn.dataset.imageUrl = url; }
+    }
   }
   function byggPasienter(){
     const side = qs("eierSide");
-    if (!side) return;
+    if (!side || window.__vetPasientSkjemaAktiv) return;
     cssOnce();
-    const html = eiere().map(e => {
-      const eId = String(e.id || "");
-      const apen = valgtEierId === eId;
-      const mineDyr = dyrForEier(eId);
-      return `<div class="vet-eier-kort">
-        <button type="button" class="vet-eier-head" onclick="return vetSamletVelgEier('${esc(eId)}')">
-          <div class="vet-eier-main"><strong>${esc(e.navn || "Uten navn")}</strong><span class="vet-meta">${esc(e.telefon || "")} ${e.epost ? " | " + esc(e.epost) : ""}</span></div>
-          <span class="vet-eier-count">${mineDyr.length} dyr</span>
-        </button>
-        ${apen ? `<div class="vet-dyr-liste">
-          ${mineDyr.length ? mineDyr.map(d => {
-            const dId = String(d.id || "");
-            const valgt = valgtDyrId === dId;
-            return `<div class="vet-dyr-kort">
-              <div class="vet-dyr-rad-med-knapp">
-                <button type="button" class="vet-dyr-head" onclick="return vetSamletVelgDyr('${esc(dId)}')">
-                  <div class="vet-dyr-main"><strong>${esc(d.navn || "Uten navn")}</strong><span class="vet-meta">${esc(d.art || "")} ${d.rase ? " | " + esc(d.rase) : ""}</span></div>
-                  <span class="vet-eier-count">${journalForDyr(dId).length} beh.</span>
-                </button>
-                <button type="button" class="vet-nybehandling-radknapp" data-dyr-id="${esc(dId)}" onclick="return vetSamletNyBehandling('${esc(dId)}', event)">Ny behandling</button>
-              </div>
-              ${valgt ? behandlingPanel(d) : ""}
-            </div>`;
-          }).join("") : '<div class="vet-tom">Ingen dyr registrert på denne eieren.</div>'}
-        </div>` : ""}
+    const alleDyr = dyr();
+    const rows = alleDyr.map(d => {
+      const dId = String(d.id || "");
+      const valgt = valgtDyrId === dId;
+      const artRase = [d.art, d.rase].filter(Boolean).join(" / ") || "Art/rase ikke registrert";
+      return `<div class="vet-flat-row" data-dyr-id="${esc(dId)}" role="button" tabindex="0" data-vet-action="velg-dyr">
+        <span data-vet-flat-image><span class="vet-flat-placeholder">📷</span></span>
+        <span><span class="vet-flat-name">${esc(d.navn || "Uten navn")}</span></span>
+        <span class="vet-flat-meta vet-flat-art">${esc(artRase)}</span>
+        <span class="vet-flat-meta vet-flat-owner">Eier: ${esc(flatOwnerName(d))}</span>
+        <button type="button" class="secondary vet-flat-image-button" data-vet-action="apne-dyr-bilde" data-dyr-id="${esc(dId)}" disabled>Åpne bilde</button>
+        ${valgt ? `<div class="vet-flat-detail">${behandlingPanel(d)}</div>` : ""}
       </div>`;
     }).join("");
-    side.innerHTML = `<h2>Dyreeiere</h2>
+    side.innerHTML = `<h2>Alle dyr</h2>
       <div class="vet-ren-toolbar">
-        <button type="button" class="secondary" onclick="return vetSamletOppdater()">Oppdater</button>
-        <button type="button" class="secondary" onclick="try{nyDyreeier()}catch(e){visVetSide('dyrSide')}">Ny dyreeier</button>
-        <button type="button" class="secondary" onclick="try{nyDyr()}catch(e){visVetSide('dyrSide')}">Nytt dyr</button>
+        <button type="button" class="secondary" data-vet-action="oppdater">Oppdater</button>
+        <button type="button" class="secondary" data-vet-action="ny-dyreeier">Ny dyreeier</button>
+        <button type="button" class="secondary" data-vet-action="nytt-dyr">Nytt dyr</button>
       </div>
-      <div>${html || '<div class="vet-tom">Ingen dyreeiere funnet.</div>'}</div>
+      <div class="vet-flat-list">${rows || '<div class="vet-tom">Ingen dyr registrert.</div>'}</div>
       <input id="dyreeierId" type="hidden"><input id="dyreeierVelgForDyr" type="hidden"><div id="dyreeierMelding" class="melding"></div>`;
+    hydrateFlatAnimalImages(alleDyr);
   }
+
+
+
+  window.arkiverVetJournal = async function(journalId, ev){
+    if (ev) { try { ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); } catch(e) {} }
+    const id = String(journalId || "");
+    if (!id) { alert("Fant ikke journalen som skal arkiveres."); return false; }
+    const j = finnJournal(id);
+    const navn = j?.type || j?.dato || "denne journalen";
+    if (!confirm("Arkivere " + navn + "? Journalen slettes ikke, men skjules fra aktiv oversikt.")) return false;
+    try {
+      if (!window.supabaseClient) throw new Error("Mangler Supabase-klient.");
+      let rpcOk = false;
+      if (typeof supabaseClient.rpc === "function") {
+        const { error } = await supabaseClient.rpc("vet_arkiver_journal", { p_journal_id: id, p_grunn: "Arkivert fra GUI" });
+        if (!error) rpcOk = true;
+        else if (!String(error.message || "").match(/function .*vet_arkiver_journal|Could not find/i)) throw error;
+      }
+      if (!rpcOk) {
+        const { error } = await supabaseClient.from("vet_journal").update({ arkivert:true, arkivert_at:new Date().toISOString(), status:"arkivert", aktiv:false }).eq("id", id);
+        if (error) throw error;
+      }
+      try { if (typeof lastVetData === "function") await lastVetData(); } catch(e) {}
+      byggPasienter();
+      return false;
+    } catch(e) {
+      alert("Kunne ikke arkivere journal: " + (e?.message || e));
+      return false;
+    }
+  };
 
   window.vetSamletVelgEier = function(eierId){ valgtEierId = valgtEierId === String(eierId) ? "" : String(eierId || ""); valgtDyrId = ""; byggPasienter(); return false; };
   window.vetSamletVelgDyr = function(dyrId){ const d = finnDyr(dyrId); if (!d) return false; valgtEierId = String(eierIdForDyr(d) || ""); valgtDyrId = valgtDyrId === String(dyrId) ? "" : String(dyrId || ""); byggPasienter(); return false; };
-  window.vetSamletApneJournal = function(journalId, ev){ if (ev) { try{ev.preventDefault();ev.stopPropagation();}catch(e){} } apneTidligereBehandling(journalId, ev?.currentTarget || null); return false; };
+  window.vetSamletApneJournal = function(journalId, ev){
+    if (ev) { try{ev.preventDefault();ev.stopPropagation();}catch(e){} }
+    const trigger = ev?.currentTarget || document.activeElement || null;
+    apneTidligereBehandling(journalId, trigger);
+    return false;
+  };
   window.vetSamletRedigerBehandling = function(journalId, ev){ if (ev) { try{ev.preventDefault();ev.stopPropagation();}catch(e){} } apneRedigerBehandling(journalId, ev?.currentTarget || null); return false; };
   window.vetSamletNyBehandling = function(dyrId, ev){
     if (ev) {
@@ -639,23 +785,41 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, {once:true});
   else init();
-  window.addEventListener("load", () => setTimeout(init, 300));
+  // Ryddet: init kjøres én gang. Ingen forsinket load-repaint.
 
   document.addEventListener("click", function(ev){
-    const btn = ev.target && ev.target.closest ? ev.target.closest("button.vet-nybehandling-radknapp[data-dyr-id]") : null;
+    const btn = ev.target && ev.target.closest ? ev.target.closest("button[data-vet-action], a[data-vet-action]") : null;
     if (!btn) return;
+
+    const action = btn.getAttribute("data-vet-action") || "";
+    if (!action) return;
 
     ev.preventDefault();
     ev.stopPropagation();
     ev.stopImmediatePropagation();
 
-    const dyrId = btn.getAttribute("data-dyr-id");
-    if (!dyrId) {
-      alert("Fant ikke valgt dyr for ny behandling.");
+    try {
+      if (action === "velg-eier") return window.vetSamletVelgEier(btn.getAttribute("data-eier-id"));
+      if (action === "velg-dyr") return window.vetSamletVelgDyr(btn.getAttribute("data-dyr-id"));
+      if (action === "ny-behandling") {
+        const dyrId = btn.getAttribute("data-dyr-id");
+        if (!dyrId) { alert("Fant ikke valgt dyr for ny behandling."); return false; }
+        return apneNyBehandling(dyrId);
+      }
+      if (action === "apne-journal") return apneTidligereBehandling(btn.getAttribute("data-journal-id"), btn);
+      if (action === "rediger-behandling") return apneRedigerBehandling(btn.getAttribute("data-journal-id"), btn);
+      if (action === "arkiver-journal") return window.arkiverVetJournal(btn.getAttribute("data-journal-id"), ev);
+      if (action === "lukk-journal") { const box = btn.closest(".vet-journal-apnet"); if (box) box.remove(); return false; }
+      if (action === "lukk-nybehandling") { if (typeof window.vetLukkNyBehandlingInline === "function") window.vetLukkNyBehandlingInline(); return false; }
+      if (action === "oppdater") return window.vetSamletOppdater();
+      if (action === "ny-dyreeier") { if (typeof window.nyDyreeier === "function") return window.nyDyreeier(ev); alert("Kunne ikke åpne skjema for ny dyreeier."); return false; }
+      if (action === "nytt-dyr") { const fn = window.nyDyr || window.nyPasient; if (typeof fn === "function") return fn.call(window, ev); alert("Kunne ikke åpne skjema for nytt dyr."); return false; }
+      if (action === "apne-dyr-bilde") { const url = btn.dataset.imageUrl || btn.closest(".vet-flat-row")?.querySelector("img[data-full-url]")?.dataset.fullUrl || ""; if (!url) { alert("Dette dyret har ikke et tilgjengelig bilde."); return false; } window.open(url, "_blank", "noopener,noreferrer"); return false; }
+      if (action === "rediger-dyr") { try { redigerDyr(btn.getAttribute("data-dyr-id")); } catch(e) { alert("Kunne ikke åpne dyr: " + (e?.message || e)); } return false; }
+    } catch(e) {
+      alert("Kunne ikke utføre handling: " + (e?.message || e));
       return false;
     }
-
-    return apneNyBehandling(dyrId);
   }, true);
 
 })();

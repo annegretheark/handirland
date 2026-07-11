@@ -161,16 +161,16 @@ async function slettBehPris() {
 
   const p = behPriser.find(x => String(x.id) === String(id));
   const navn = p?.navn || "denne prisen";
-  if (!confirm("Slette/deaktivere " + navn + "?")) return false;
+  if (!confirm("Slette " + navn + " permanent?")) return false;
 
   try {
     const res = await supabaseClient
       .from("beh_priser")
-      .update({ aktiv: false })
+      .delete()
       .eq("id", id);
 
     if (res.error) throw res.error;
-    behPrisMelding("Prisen er slettet/deaktivert.");
+    behPrisMelding("Prisen er slettet.");
     nyBehPris();
     await hentPrislisteTilApp();
     return false;

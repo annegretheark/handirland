@@ -1,0 +1,173 @@
+:root{color-scheme:dark;--bg:#111516;--card:#171a1b;--text:#f3f4f6;--muted:#cbd5e1;--line:#334155;--blue:#60a5fa;--green:#86efac;--warn:#fbbf24;}
+    body{font-family:Arial,sans-serif;background:var(--bg);color:var(--text);margin:0;line-height:1.55;}
+    header{background:#0f172a;padding:28px 18px;border-bottom:1px solid var(--line);}
+    main{max-width:1050px;margin:0 auto;padding:22px 18px 50px;}
+    h1,h2,h3{color:#f8fafc;line-height:1.2} h1{margin:0 0 8px} h2{margin-top:32px;border-bottom:1px solid var(--line);padding-bottom:8px} h3{margin-top:20px}
+    a{color:var(--blue)} .kort{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.muted{color:var(--muted)}.ok{color:var(--green);font-weight:bold}.warn{color:var(--warn);font-weight:bold}kbd,code{background:#0b1220;border:1px solid #243244;border-radius:5px;padding:2px 5px;color:#e5e7eb}.toc a{display:block;padding:5px 0}.print{float:right}.steg li{margin:8px 0}.mini{font-size:13px;color:var(--muted)}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}th{background:#22272a}@media print{body{background:white;color:#111}header,.kort{background:white;color:#111}.print{display:none}a{color:#111}}
+  
+/* RIL UI POLISH 2026-07-09: penere knapper, lik font og mobiltilpasning */
+:root {
+  --ril-font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --ril-bg: #151819;
+  --ril-card: #171a1b;
+  --ril-card-2: #20262a;
+  --ril-text: #f8fafc;
+  --ril-muted: #cbd5e1;
+  --ril-line: #334155;
+  --ril-primary: #2563eb;
+  --ril-primary-hover: #1d4ed8;
+  --ril-secondary: #475569;
+  --ril-secondary-hover: #334155;
+  --ril-danger: #dc2626;
+  --ril-danger-hover: #b91c1c;
+  --ril-focus: #93c5fd;
+}
+html { -webkit-text-size-adjust: 100%; }
+body, input, select, textarea, button, a { font-family: var(--ril-font) !important; }
+button,
+a.knapp,
+.button,
+input[type="button"],
+input[type="submit"] {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 42px;
+  padding: 10px 14px !important;
+  margin: 5px 4px 5px 0 !important;
+  border: 1px solid rgba(255,255,255,.10) !important;
+  border-radius: 10px !important;
+  background: linear-gradient(180deg, var(--ril-primary), var(--ril-primary-hover)) !important;
+  color: #fff !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1.15 !important;
+  letter-spacing: .01em;
+  cursor: pointer;
+  box-shadow: 0 1px 0 rgba(255,255,255,.10) inset, 0 6px 16px rgba(0,0,0,.18);
+  touch-action: manipulation;
+  vertical-align: middle;
+  text-decoration: none;
+}
+button.secondary,
+a.secondary,
+button.vet-oppsett-nav,
+#vetOppsettMeny button,
+.lager-faner button,
+.vet-undermeny button {
+  background: linear-gradient(180deg, var(--ril-secondary), var(--ril-secondary-hover)) !important;
+}
+button.danger,
+button[onclick*="slett" i],
+button[id*="slett" i],
+button[id*="kredit" i] {
+  background: linear-gradient(180deg, var(--ril-danger), var(--ril-danger-hover)) !important;
+}
+button:hover,
+a.knapp:hover,
+.button:hover,
+input[type="button"]:hover,
+input[type="submit"]:hover { filter: brightness(1.06); transform: translateY(-1px); }
+button:active,
+a.knapp:active,
+.button:active,
+input[type="button"]:active,
+input[type="submit"]:active { transform: translateY(0); box-shadow: 0 2px 8px rgba(0,0,0,.20); }
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid var(--ril-focus) !important;
+  outline-offset: 2px;
+}
+button:disabled,
+button[disabled],
+input[type="button"]:disabled,
+input[type="submit"]:disabled {
+  opacity: .55 !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+  filter: none !important;
+}
+.vet-meny,
+.lager-faner,
+.vet-faktura-handlinger,
+.vet-undermeny,
+#vetOppsettMeny {
+  gap: 8px !important;
+}
+.vet-meny button,
+.lager-faner button,
+.vet-undermeny button,
+#vetOppsettMeny button,
+.vet-faktura-handlinger button {
+  margin: 0 !important;
+}
+input, select, textarea {
+  min-height: 42px;
+  border-radius: 10px !important;
+  font-size: 15px !important;
+}
+.kort, .listekort, .okonomi-boks {
+  border-radius: 14px !important;
+}
+@media (max-width: 760px) {
+  body { padding: 10px !important; }
+  .kort { width: 100% !important; max-width: none !important; padding: 12px !important; margin: 0 0 12px 0 !important; box-sizing: border-box; }
+  h1 { font-size: 24px !important; }
+  h2 { font-size: 20px !important; }
+  h3 { font-size: 17px !important; }
+  .rad { grid-template-columns: 1fr !important; gap: 8px !important; }
+  .vet-meny,
+  .lager-faner,
+  .vet-undermeny,
+  #vetOppsettMeny,
+  .vet-faktura-handlinger {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px !important;
+    width: 100%;
+  }
+  .vet-undermeny,
+  #vetOppsettMeny { grid-template-columns: 1fr !important; }
+  button,
+  a.knapp,
+  .button,
+  input[type="button"],
+  input[type="submit"] {
+    width: 100%;
+    min-height: 46px;
+    margin: 0 !important;
+    padding: 11px 12px !important;
+    font-size: 14px !important;
+    white-space: normal;
+  }
+  .vet-meny > button,
+  .lager-faner > button,
+  .vet-faktura-handlinger > button { width: 100%; }
+  #vetVisSomVeterinaerKnapp,
+  #vetSlettTestdataKnapp,
+  button.danger[onclick*="loggUt"],
+  button[onclick*="loggUt"] { grid-column: 1 / -1; }
+  input, select, textarea { font-size: 16px !important; width: 100% !important; }
+  table, .okonomi-tabell, .vare-regneark { font-size: 13px !important; }
+  .vare-regneark-wrap, .okonomi-tabell { overflow-x: auto; }
+  .minbil-varelinje,
+  #minBilFyllListe .vet-linje-kort,
+  #fyllBilFlerListe .vet-linje-kort,
+  #fyllBilFyllListe .vet-linje-kort {
+    grid-template-columns: 28px 1fr !important;
+    gap: 6px !important;
+  }
+  #minBilFyllListe input[type="number"],
+  #fyllBilFlerListe input[type="number"],
+  #fyllBilFyllListe input[type="number"] {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+@media (max-width: 420px) {
+  .vet-meny,
+  .lager-faner,
+  .vet-faktura-handlinger { grid-template-columns: 1fr !important; }
+}

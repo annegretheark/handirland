@@ -39,11 +39,12 @@ function tegnAdminOkonomiOversikt() {
     let handling = `
       <button type="button"
               class="secondary"
-              onclick="visVetFakturaFraOversikt('${htmlEscape(j.id || "")}')"
+              onclick="forhandsvisVetFakturaFraOversikt('${htmlEscape(j.id || "")}')"
               style="padding:2px 6px;font-size:11px;line-height:1.2;margin-right:3px;">
         Vis faktura
       </button>
       <button type="button"
+              class="primary"
               onclick="fakturerVetJournalFraOversikt('${htmlEscape(j.id || "")}')"
               style="padding:2px 6px;font-size:11px;line-height:1.2;">
         Fakturer
@@ -53,9 +54,9 @@ function tegnAdminOkonomiOversikt() {
       handling = `
         <button type="button"
                 class="secondary"
-                onclick="visVetFakturaFraOversikt('${htmlEscape(j.id || "")}')"
+                onclick="skrivUtVetFakturaFraOversikt('${htmlEscape(j.fakturanr || "")}')"
                 style="padding:2px 6px;font-size:11px;line-height:1.2;margin-right:3px;">
-          Vis faktura
+          Skriv ut / vis faktura
         </button>
         <button type="button"
                 class="danger"
@@ -69,9 +70,9 @@ function tegnAdminOkonomiOversikt() {
       handling = `
         <button type="button"
                 class="secondary"
-                onclick="visVetFakturaFraOversikt('${htmlEscape(j.id || "")}')"
+                onclick="skrivUtVetFakturaFraOversikt('${htmlEscape(j.fakturanr || "")}')"
                 style="padding:2px 6px;font-size:11px;line-height:1.2;margin-right:3px;">
-          Vis faktura
+          Skriv ut / vis faktura
         </button>
         <button type="button"
                 class="danger"
@@ -118,7 +119,7 @@ function tegnAdminOkonomiOversikt() {
           <th>Type</th>
           <th>Status</th>
           <th style="text-align:right;">Beløp eks. mva</th>
-          <th>Fakturanr</th>
+          <th>Faktura</th>
           <th style="width:230px;">Handling</th>
         </tr>
       </thead>
@@ -129,98 +130,6 @@ function tegnAdminOkonomiOversikt() {
   `;
 }
 
-
-
-function hentVetFakturaDataFraJournal(journal) {
-  const fakturert = journalErFakturert(journal);
-  const faktura = fakturert ? finnVetFakturaFraFakturanr(journal.fakturanr) : null;
-  const eierId = finnDyreeierIdForJournal(journal);
-  const eier = (vetDyreeiere || []).find(e => String(e.id) === String(eierId)) || finnFakturaKunde(faktura) || {};
-  const journaler = fakturert
-    ? (vetJournal || []).filter(j => String(j.fakturanr || "").trim() === String(journal.fakturanr || "").trim())
-    : (vetJournal || []).filter(j => !journalErFakturert(j) && String(finnDyreeierIdForJournal(j)) === String(eierId));
-  const linjer = lagFakturaLinjerFraJournaler(journaler);
-  const sumEks = fakturert ? Number(faktura?.eks_mva || 0) : linjer.reduce((sum, l) => sum + Number(l.sum || 0), 0);
-  const mva = fakturert ? Number(faktura?.mva || 0) : sumEks * 0.25;
-  const sumInk = fakturert ? Number(faktura?.inkl_mva || 0) : sumEks + mva;
-  return { fakturert, faktura, eier, journaler, linjer, sumEks, mva, sumInk };
-}
-
-function lukkVetFakturaVisning() {
-  document.getElementById("vetFakturaVisningModal")?.remove();
-}
-
-function visVetFakturaFraOversikt(journalId) {
-  vetMelding("adminOkonomiMelding", "");
-  const journal = (vetJournal || []).find(j => String(j.id) === String(journalId));
-  if (!journal) {
-    vetMelding("adminOkonomiMelding", "Fant ikke journalen.");
-    return;
-  }
-
-  const data = hentVetFakturaDataFraJournal(journal);
-  if (!data.linjer.length && !data.fakturert) {
-    vetMelding("adminOkonomiMelding", "Fant ingen fakturalinjer å vise.");
-    return;
-  }
-
-  const klinikk = hentFakturaKlinikk();
-  const fakturanr = data.faktura?.fakturanr || journal.fakturanr || "Ny faktura";
-  const fakturaDato = data.faktura?.dato || new Date().toISOString().slice(0, 10);
-  const forfallsdato = data.faktura?.forfallsdato || data.faktura?.forfall || fakturaDato;
-  const linjerHtml = data.linjer.length ? data.linjer.map(l => `
-    <tr>
-      <td>${htmlEscape(l.tekst)}</td>
-      <td>${htmlEscape(l.behandler || "")}</td>
-      <td style="text-align:right;">${formaterKr(l.antall)}</td>
-      <td style="text-align:right;">${formaterKr(l.pris)} kr</td>
-      <td style="text-align:right;">${formaterKr(l.sum)} kr</td>
-    </tr>
-  `).join("") : `
-    <tr><td>Faktura ${htmlEscape(fakturanr)}</td><td></td><td style="text-align:right;">1</td><td style="text-align:right;">${formaterKr(data.sumEks)} kr</td><td style="text-align:right;">${formaterKr(data.sumEks)} kr</td></tr>
-  `;
-
-  lukkVetFakturaVisning();
-  const modal = document.createElement("div");
-  modal.id = "vetFakturaVisningModal";
-  modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.68);z-index:99999;display:flex;align-items:flex-start;justify-content:center;padding:30px;overflow:auto;";
-  modal.innerHTML = `
-    <div style="background:#fff;color:#222;width:min(980px,96vw);border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.45);padding:24px;font-family:Arial,sans-serif;">
-      <div style="display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #222;padding-bottom:16px;">
-        <div>
-          <strong>${htmlEscape(klinikk.navn || "Klinikk")}</strong><br>
-          ${htmlEscape(klinikk.adresse || "")}<br>
-          ${htmlEscape(klinikk.telefon || "")} ${htmlEscape(klinikk.epost || "")}
-        </div>
-        <div style="text-align:right;">
-          <h2 style="margin:0 0 8px 0;">FAKTURA</h2>
-          <strong>Fakturanr:</strong> ${htmlEscape(fakturanr)}<br>
-          <strong>Dato:</strong> ${htmlEscape(fakturaDato)}<br>
-          <strong>Forfall:</strong> ${htmlEscape(forfallsdato)}<br>
-          <strong>Status:</strong> ${data.fakturert ? "Fakturert" : "Ikke fakturert"}
-        </div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;">
-        <div style="border:1px solid #ddd;padding:12px;"><strong>Kunde</strong><br>${htmlEscape(data.eier?.navn || "")}<br>${htmlEscape(data.eier?.adresse || "")}<br>${htmlEscape(data.eier?.epost || "")} ${htmlEscape(data.eier?.telefon || "")}</div>
-        <div style="border:1px solid #ddd;padding:12px;"><strong>Gjelder</strong><br>${data.journaler.length} journal(er). Veterinærbehandling, kjøring og varer/medisiner fra journal.</div>
-      </div>
-      <table style="width:100%;border-collapse:collapse;margin-top:20px;font-size:14px;">
-        <thead><tr style="background:#f4f6f8;"><th style="text-align:left;padding:8px;border-bottom:1px solid #ddd;">Beskrivelse</th><th style="text-align:left;padding:8px;border-bottom:1px solid #ddd;">Behandler</th><th style="text-align:right;padding:8px;border-bottom:1px solid #ddd;">Antall</th><th style="text-align:right;padding:8px;border-bottom:1px solid #ddd;">Pris eks. mva</th><th style="text-align:right;padding:8px;border-bottom:1px solid #ddd;">Sum eks. mva</th></tr></thead>
-        <tbody>${linjerHtml}</tbody>
-      </table>
-      <table style="margin-left:auto;margin-top:18px;width:320px;border-collapse:collapse;">
-        <tr><td>Sum eks. mva</td><td style="text-align:right;">${formaterKr(data.sumEks)} kr</td></tr>
-        <tr><td>Mva 25%</td><td style="text-align:right;">${formaterKr(data.mva)} kr</td></tr>
-        <tr><td style="font-weight:bold;border-top:2px solid #222;padding-top:8px;">Å betale</td><td style="text-align:right;font-weight:bold;border-top:2px solid #222;padding-top:8px;">${formaterKr(data.sumInk)} kr</td></tr>
-      </table>
-      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:24px;">
-        ${data.fakturert ? `<button type="button" class="secondary" onclick="skrivUtVetFakturaFraOversikt('${htmlEscape(journal.fakturanr || "")}')">Lag kopi av faktura</button>` : `<button type="button" onclick="fakturerVetJournalFraOversikt('${htmlEscape(journal.id || "")}')">Fakturer</button>`}
-        <button type="button" class="secondary" onclick="lukkVetFakturaVisning()">Lukk</button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(modal);
-}
 
 function finnDyreeierIdForJournal(journal) {
   if (!journal) return "";
@@ -234,6 +143,156 @@ function finnDyreeierIdForJournal(journal) {
   );
 }
 
+
+async function forhandsvisVetFakturaFraOversikt(journalId) {
+  vetMelding("adminOkonomiMelding", "");
+  const journal = (vetJournal || []).find(j => String(j.id) === String(journalId));
+  if (!journal) {
+    vetMelding("adminOkonomiMelding", "Fant ikke journalen som skal forhåndsvises.");
+    return;
+  }
+
+  const eierId = finnDyreeierIdForJournal(journal);
+  if (!eierId) {
+    vetMelding("adminOkonomiMelding", "Fant ikke dyreeier for journalen.");
+    return;
+  }
+
+  const eier = (vetDyreeiere || []).find(e => String(e.id) === String(eierId)) || {};
+  const journaler = (vetJournal || []).filter(j => {
+    if (journalErFakturert(j)) return false;
+    return String(finnDyreeierIdForJournal(j)) === String(eierId);
+  });
+  const linjer = lagFakturaLinjerFraJournaler(journaler);
+  if (!linjer.length) {
+    vetMelding("adminOkonomiMelding", "Fant ingen fakturalinjer å forhåndsvise.");
+    return;
+  }
+
+  const klinikk = hentFakturaKlinikk();
+  const fakturaDato = new Date().toISOString().slice(0, 10);
+  const forfallsdato = fakturaDato;
+  const fakturanr = "FORHÅNDSVISNING";
+  const sumEks = linjer.reduce((sum, l) => sum + Number(l.sum || 0), 0);
+  const mva = sumEks * 0.25;
+  const sumInk = sumEks + mva;
+  let rettilommaProfil = null;
+  try {
+    rettilommaProfil = typeof window.vetHentRettilommaFakturaprofil === "function"
+      ? await window.vetHentRettilommaFakturaprofil()
+      : (window.vetRettilommaFakturaprofil || null);
+  } catch(e) { rettilommaProfil = window.vetRettilommaFakturaprofil || null; }
+
+  const fakturaLogoUrl = (rettilommaProfil && rettilommaProfil.logo_url) || "";
+  const logoHtml = fakturaLogoUrl
+    ? `<img src="${htmlEscape(fakturaLogoUrl)}" alt="Rett i Lomma-logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
+    : "";
+  const linjerHtml = linjer.map(l => `
+    <tr>
+      <td>${htmlEscape(l.tekst)}</td>
+      <td>${htmlEscape(l.behandler || "")}</td>
+      <td class="right">${formaterKr(l.antall)}</td>
+      <td class="right">${formaterKr(l.pris)}</td>
+      <td class="right">${formaterKr(l.sum)}</td>
+    </tr>
+  `).join("");
+
+  const printHtml = `<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<title>Forhåndsvisning faktura</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 32px; color: #222; }
+  .topp { display:flex; justify-content:space-between; gap:30px; align-items:flex-start; border-bottom:2px solid #222; padding-bottom:18px; }
+  .logo { margin-bottom:10px; }
+  h1 { margin:0; font-size:30px; letter-spacing:1px; }
+  .preview { margin:18px 0; padding:12px; border:2px dashed #d00; color:#d00; font-weight:bold; }
+  .boks { margin-top:22px; display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+  .kort-print { border:1px solid #ddd; padding:14px; }
+  table { width:100%; border-collapse:collapse; margin-top:24px; font-size:14px; }
+  th, td { padding:8px; border-bottom:1px solid #ddd; vertical-align:top; }
+  th { text-align:left; background:#f4f6f8; }
+  .right { text-align:right; }
+  .summer { margin-left:auto; margin-top:20px; width:320px; }
+  .summer td { border-bottom:0; padding:5px 0; }
+  .total { font-size:18px; font-weight:bold; border-top:2px solid #222; padding-top:8px; }
+
+  .utskrift-verktolinje { position: fixed; top: 12px; right: 12px; z-index: 99999; padding: 10px; background: #ffffff; border: 2px solid #1f6feb; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.22); display: flex; gap: 8px; align-items: center; }
+  .utskrift-verktolinje button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: 14px; }
+  .utskrift-verktolinje .print-knapp { background: #1f6feb; color: #fff; }
+  .utskrift-verktolinje .lukk-knapp { background: #555; color: #fff; }
+  .utskrift-topplass { height: 58px; }
+  @media print { .utskrift-verktolinje, button { display:none !important; } .utskrift-topplass { display:none !important; } body { margin:0; } }
+</style>
+</head>
+<body>
+  <div class="utskrift-verktolinje">
+    <button type="button" class="print-knapp" onclick="window.print()">Skriv ut faktura</button>
+    <button type="button" class="lukk-knapp" onclick="window.close()">Lukk</button>
+  </div>
+  <div class="utskrift-topplass"></div>
+  <div class="preview">FORHÅNDSVISNING – ikke fakturert. Trykk «Fakturer» i oversikten for å lage og lagre faktura.</div>
+  <div class="utskrift-topplass"></div>
+  <div class="topp">
+    <div>
+      <div class="logo">${logoHtml}</div>
+      ${vetRilAvsenderHtml(rettilommaProfil, klinikk)}
+    </div>
+    <div class="right">
+      <h1>FAKTURA</h1>
+      <p><strong>Status:</strong> ${htmlEscape(fakturanr)}<br>
+      <strong>Dato:</strong> ${htmlEscape(fakturaDato)}<br>
+      <strong>Forfall:</strong> ${htmlEscape(forfallsdato)}</p>
+    </div>
+  </div>
+
+  <div class="boks">
+    <div class="kort-print">
+      <strong>Kunde</strong><br>
+      ${htmlEscape(eier.navn || "")}<br>
+      ${htmlEscape(eier.adresse || "")}<br>
+      ${htmlEscape(eier.epost || "")} ${htmlEscape(eier.telefon || "")}
+    </div>
+    <div class="kort-print">
+      <strong>Gjelder</strong><br>
+      Veterinærbehandling, kjøring og varer/medisiner fra journal.
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Beskrivelse</th>
+        <th>Behandler</th>
+        <th class="right">Antall</th>
+        <th class="right">Pris eks. mva</th>
+        <th class="right">Sum eks. mva</th>
+      </tr>
+    </thead>
+    <tbody>${linjerHtml}</tbody>
+  </table>
+
+  <table class="summer">
+    <tr><td>Sum eks. mva</td><td class="right">${formaterKr(sumEks)} kr</td></tr>
+    <tr><td>Mva 25%</td><td class="right">${formaterKr(mva)} kr</td></tr>
+    <tr><td class="total">Å betale</td><td class="right total">${formaterKr(sumInk)} kr</td></tr>
+  </table>
+
+  ${hentFakturaVippsHtml(klinikk)}
+</body>
+</html>`;
+
+  const vindu = window.open("", "_blank");
+  if (!vindu) {
+    vetMelding("adminOkonomiMelding", "Kunne ikke åpne forhåndsvisning. Tillat popup-vindu for siden.");
+    return;
+  }
+  vindu.document.open();
+  vindu.document.write(window.vetSanitizeHtml ? window.vetSanitizeHtml(printHtml) : printHtml);
+  vindu.document.close();
+}
+
 async function fakturerVetJournalFraOversikt(journalId) {
   vetMelding("adminOkonomiMelding", "");
   const journal = (vetJournal || []).find(j => String(j.id) === String(journalId));
@@ -242,7 +301,7 @@ async function fakturerVetJournalFraOversikt(journalId) {
     return;
   }
   if (journalErFakturert(journal)) {
-    vetMelding("adminOkonomiMelding", "Denne journalen er allerede fakturert. Bruk Lag kopi av faktura.");
+    vetMelding("adminOkonomiMelding", "Denne journalen er allerede fakturert.");
     return;
   }
 
@@ -257,166 +316,67 @@ async function fakturerVetJournalFraOversikt(journalId) {
   const ok = confirm(`Lage faktura for alle ikke-fakturerte journaler hos ${navn}?`);
   if (!ok) return;
 
-  const vindu = window.open("", "_blank");
-  if (!vindu) {
-    vetMelding("adminOkonomiMelding", "Kunne ikke åpne faktura. Tillat popup-vindu for siden.");
-    return;
-  }
-  vindu.document.open();
-  vindu.document.write("<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><title>Lager faktura</title></head><body><p>Lager og lagrer faktura...</p></body></html>");
-  vindu.document.close();
+  if (typeof visVetSide === "function") visVetSide("fakturaSide");
+  if (typeof fyllFakturaDyreeierValg === "function") fyllFakturaDyreeierValg();
+  vetSett("fakturaDyreeierValg", eierId);
+  if (typeof settStandardFakturaDatoer === "function") settStandardFakturaDatoer();
+  if (typeof tegnFakturaGrunnlag === "function") tegnFakturaGrunnlag();
 
-  try {
-    if (!vetAlleKlinikkBrukere.length && typeof lastVetKlinikkBrukereAlle === "function") {
-      await lastVetKlinikkBrukereAlle();
-    }
+  await skrivUtVetFaktura();
+  if (typeof visVetSide === "function") visVetSide("okonomiSide");
+  if (typeof tegnAdminOkonomiOversikt === "function") tegnAdminOkonomiOversikt();
+  if (typeof tegnAdminMvaOversikt === "function") tegnAdminMvaOversikt();
+}
 
-    const journaler = (vetJournal || []).filter(j => !journalErFakturert(j) && String(finnDyreeierIdForJournal(j)) === String(eierId));
-    const linjer = lagFakturaLinjerFraJournaler(journaler);
-    if (!linjer.length) {
-      vindu.close();
-      vetMelding("adminOkonomiMelding", "Fant ingen fakturalinjer for valgt dyreeier.");
-      return;
-    }
-
-    const klinikk = hentFakturaKlinikk();
-    const fakturaDato = new Date().toISOString().slice(0, 10);
-    const d = new Date();
-    d.setDate(d.getDate() + 14);
-    const forfallsdato = d.toISOString().slice(0, 10);
-    const fakturanr = `VET-${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 12)}`;
-    const sumEks = linjer.reduce((sum, l) => sum + Number(l.sum || 0), 0);
-    const behandlere = [...new Set(linjer.map(l => l.behandler).filter(Boolean))].join(", ");
-    const mva = sumEks * 0.25;
-    const sumInk = sumEks + mva;
-    const journalIds = journaler.map(j => j.id).filter(Boolean);
-
-    // Det finnes ikke alltid en egen tabell som heter "fakturaer" i veterinær-oppsettet.
-    // Derfor lagres faktureringen på journalene (fakturert + fakturanr), som allerede brukes i oversikten.
-    const fakturaRad = {
-      fakturanr,
-      kunden_id: String(eierId),
-      dato: fakturaDato,
-      forfallsdato,
-      eks_mva: sumEks,
-      mva,
-      inkl_mva: sumInk,
-      er_kreditnota: false,
-      status: "fakturert",
-      betalingsstatus: "ubetalt"
-    };
-
-    const { error: journalUpdateError } = await supabaseClient
-      .from("vet_journal")
-      .update({ fakturert: true, fakturanr })
-      .in("id", journalIds);
-    if (journalUpdateError) throw new Error("Fakturaen ble laget, men journalene ble ikke merket som fakturert: " + journalUpdateError.message);
-
-    journaler.forEach(j => { j.fakturert = true; j.fakturanr = fakturanr; });
-    vetFakturaer = vetFakturaer || [];
-    vetFakturaer.push(fakturaRad);
-
-    const logoHtml = klinikk.logo_url
-      ? `<img src="${htmlEscape(klinikk.logo_url)}" alt="Logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
-      : "";
-    const linjerHtml = linjer.map(l => `
-      <tr>
-        <td>${htmlEscape(l.tekst)}</td>
-        <td>${htmlEscape(l.behandler || "")}</td>
-        <td class="right">${formaterKr(l.antall)}</td>
-        <td class="right">${formaterKr(l.pris)}</td>
-        <td class="right">${formaterKr(l.sum)}</td>
-      </tr>
-    `).join("");
-
-    const printHtml = `<!DOCTYPE html>
-<html lang="no">
-<head>
-<meta charset="UTF-8">
-<title>Faktura ${htmlEscape(fakturanr)}</title>
-<style>
-  body { font-family: Arial, sans-serif; margin: 32px; color: #222; }
-  .topp { display:flex; justify-content:space-between; gap:30px; align-items:flex-start; border-bottom:2px solid #222; padding-bottom:18px; }
-  .logo { margin-bottom:10px; }
-  h1 { margin:0; font-size:30px; letter-spacing:1px; }
-  .boks { margin-top:22px; display:grid; grid-template-columns:1fr 1fr; gap:24px; }
-  .kort-print { border:1px solid #ddd; padding:14px; }
-  table { width:100%; border-collapse:collapse; margin-top:24px; font-size:14px; }
-  th, td { padding:8px; border-bottom:1px solid #ddd; vertical-align:top; }
-  th { text-align:left; background:#f4f6f8; }
-  .right { text-align:right; }
-  .summer { margin-left:auto; margin-top:20px; width:320px; }
-  .summer td { border-bottom:0; padding:5px 0; }
-  .total { font-size:18px; font-weight:bold; border-top:2px solid #222; padding-top:8px; }
-  @media print { button { display:none; } body { margin:0; } }
-</style>
-</head>
-<body>
-  <div class="topp"><div><div class="logo">${logoHtml}</div><strong>${htmlEscape(klinikk.navn || "Klinikk")}</strong><br>${htmlEscape(klinikk.adresse || "")}<br>${htmlEscape(klinikk.telefon || "")} ${htmlEscape(klinikk.epost || "")}</div><div class="right"><h1>FAKTURA</h1><p><strong>Fakturanr:</strong> ${htmlEscape(fakturanr)}<br><strong>Dato:</strong> ${htmlEscape(fakturaDato)}<br><strong>Forfall:</strong> ${htmlEscape(forfallsdato)}</p></div></div>
-  <div class="boks"><div class="kort-print"><strong>Kunde</strong><br>${htmlEscape(eier?.navn || "")}<br>${htmlEscape(eier?.adresse || "")}<br>${htmlEscape(eier?.epost || "")} ${htmlEscape(eier?.telefon || "")}</div><div class="kort-print"><strong>Gjelder</strong><br>Veterinærbehandling, kjøring og varer/medisiner fra journal.<br><strong>Behandler:</strong> ${htmlEscape(behandlere || "Ukjent")}</div></div>
-  <table><thead><tr><th>Beskrivelse</th><th>Behandler</th><th class="right">Antall</th><th class="right">Pris eks. mva</th><th class="right">Sum eks. mva</th></tr></thead><tbody>${linjerHtml}</tbody></table>
-  <table class="summer"><tr><td>Sum eks. mva</td><td class="right">${formaterKr(sumEks)} kr</td></tr><tr><td>Mva 25%</td><td class="right">${formaterKr(mva)} kr</td></tr><tr><td class="total">Å betale</td><td class="right total">${formaterKr(sumInk)} kr</td></tr></table>
-  ${hentFakturaVippsHtml(klinikk)}
-  <script>window.onload = () => { window.print(); };</script>
-</body>
-</html>`;
-
-    vindu.document.open();
-    vindu.document.write(printHtml);
-    vindu.document.close();
-    vetMelding("adminOkonomiMelding", "Faktura opprettet: " + fakturanr);
-    lukkVetFakturaVisning();
-    if (typeof tegnAdminOkonomiOversikt === "function") tegnAdminOkonomiOversikt();
-    if (typeof tegnAdminMvaOversikt === "function") tegnAdminMvaOversikt();
-  } catch (err) {
-    try {
-      vindu.document.open();
-      vindu.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Feil</title></head><body><p>${htmlEscape(err.message || String(err))}</p></body></html>`);
-      vindu.document.close();
-    } catch(e) {}
-    vetMelding("adminOkonomiMelding", err.message || String(err));
-  }
+function finnFakturaKundeFraJournal(journal) {
+  const eierId = finnDyreeierIdForJournal(journal);
+  if (!eierId) return null;
+  return (vetDyreeiere || []).find(e => String(e.id) === String(eierId)) || null;
 }
 
 function skrivUtVetFakturaFraOversikt(fakturanr) {
   vetMelding("adminOkonomiMelding", "");
-  const journaler = (vetJournal || []).filter(j => String(j.fakturanr || "").trim() === String(fakturanr || "").trim());
-  const linjer = lagFakturaLinjerFraJournaler(journaler);
-  let faktura = finnVetFakturaFraFakturanr(fakturanr);
+  const nr = String(fakturanr || "").trim();
+  const journaler = (vetJournal || []).filter(j => String(j.fakturanr || "").trim() === nr);
 
-  if (faktura && erKreditnotaFaktura(faktura)) {
+  // Noen gamle fakturaer finnes bare som fakturanr på journalen, mens raden i fakturaer
+  // kan mangle eller være filtrert bort. Da bygger vi en visbar faktura fra journalen.
+  let faktura = finnVetFakturaFraFakturanr(nr);
+  if (!faktura && journaler.length) {
+    const sumEksFallback = journaler.reduce((s, j) => s + Number(j.belop_eks_mva || 0), 0);
+    faktura = {
+      fakturanr: nr,
+      dato: journaler[0]?.fakturadato || journaler[0]?.dato || "",
+      forfallsdato: journaler[0]?.forfallsdato || "",
+      kunden_id: finnDyreeierIdForJournal(journaler[0]),
+      eks_mva: sumEksFallback,
+      mva: sumEksFallback * 0.25,
+      inkl_mva: sumEksFallback * 1.25
+    };
+  }
+
+  if (!faktura) {
+    vetMelding("adminOkonomiMelding", "Fant ikke fakturaen. Oppdater oversikten og prøv igjen.");
+    return;
+  }
+
+  if (erKreditnotaFaktura(faktura)) {
     vetMelding("adminOkonomiMelding", "Valgt rad er en kreditnota.");
     return;
   }
 
-  if (!faktura && !journaler.length) {
-    vetMelding("adminOkonomiMelding", "Fant ikke fakturaen.");
-    return;
-  }
-
-  const fallbackEierId = journaler.length ? finnDyreeierIdForJournal(journaler[0]) : "";
-  const fallbackKunde = (vetDyreeiere || []).find(e => String(e.id) === String(fallbackEierId)) || {};
-  const fallbackSumEks = linjer.reduce((sum, l) => sum + Number(l.sum || 0), 0);
-  if (!faktura) {
-    faktura = {
-      fakturanr,
-      kunden_id: fallbackEierId,
-      eks_mva: fallbackSumEks,
-      mva: fallbackSumEks * 0.25,
-      inkl_mva: fallbackSumEks * 1.25
-    };
-  }
-
-  const kunde = finnFakturaKunde(faktura) || fallbackKunde || {};
+  const linjer = lagFakturaLinjerFraJournaler(journaler);
+  const kunde = finnFakturaKunde(faktura) || finnFakturaKundeFraJournal(journaler[0]) || {};
   const klinikk = hentFakturaKlinikk();
   const fakturaDato = faktura.dato || "";
   const forfallsdato = faktura.forfallsdato || faktura.forfall || "";
-  const sumEks = Number(faktura.eks_mva || fallbackSumEks || 0);
-  const mva = Number(faktura.mva || (sumEks * 0.25));
-  const sumInk = Number(faktura.inkl_mva || (sumEks + mva));
+  const sumEks = Number(faktura.eks_mva || 0);
+  const mva = Number(faktura.mva || 0) || (sumEks ? Math.abs(sumEks) * 0.25 : 0);
+  const sumInk = Number(faktura.inkl_mva || 0) || (sumEks + mva);
 
-  const logoHtml = klinikk.logo_url
-    ? `<img src="${htmlEscape(klinikk.logo_url)}" alt="Logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
+  const fakturaLogoUrl = ((window.vetRettilommaFakturaprofil || {}).logo_url) || klinikk.logo_url || "";
+  const logoHtml = fakturaLogoUrl
+    ? `<img src="${htmlEscape(fakturaLogoUrl)}" alt="Rett i Lomma-logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
     : "";
 
   const linjerHtml = linjer.length ? linjer.map(l => `
@@ -456,10 +416,21 @@ function skrivUtVetFakturaFraOversikt(fakturanr) {
   .summer { margin-left:auto; margin-top:20px; width:320px; }
   .summer td { border-bottom:0; padding:5px 0; }
   .total { font-size:18px; font-weight:bold; border-top:2px solid #222; padding-top:8px; }
-  @media print { button { display:none; } body { margin:0; } }
+
+  .utskrift-verktolinje { position: fixed; top: 12px; right: 12px; z-index: 99999; padding: 10px; background: #ffffff; border: 2px solid #1f6feb; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.22); display: flex; gap: 8px; align-items: center; }
+  .utskrift-verktolinje button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: 14px; }
+  .utskrift-verktolinje .print-knapp { background: #1f6feb; color: #fff; }
+  .utskrift-verktolinje .lukk-knapp { background: #555; color: #fff; }
+  .utskrift-topplass { height: 58px; }
+  @media print { .utskrift-verktolinje, button { display:none !important; } .utskrift-topplass { display:none !important; } body { margin:0; } }
 </style>
 </head>
 <body>
+  <div class="utskrift-verktolinje">
+    <button type="button" class="print-knapp" onclick="window.print()">Skriv ut faktura</button>
+    <button type="button" class="lukk-knapp" onclick="window.close()">Lukk</button>
+  </div>
+  <div class="utskrift-topplass"></div>
   <div class="topp">
     <div>
       <div class="logo">${logoHtml}</div>
@@ -508,7 +479,6 @@ function skrivUtVetFakturaFraOversikt(fakturanr) {
   </table>
 
   ${hentFakturaVippsHtml(klinikk)}
-  <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
@@ -518,7 +488,7 @@ function skrivUtVetFakturaFraOversikt(fakturanr) {
     return;
   }
   vindu.document.open();
-  vindu.document.write(printHtml);
+  vindu.document.write(window.vetSanitizeHtml ? window.vetSanitizeHtml(printHtml) : printHtml);
   vindu.document.close();
 }
 
@@ -547,8 +517,7 @@ async function lagVetKreditnotaFraOversiktFaktura(fakturanr) {
   if (typeof tegnAdminMvaOversikt === "function") tegnAdminMvaOversikt();
 }
 
-window.visVetFakturaFraOversikt = visVetFakturaFraOversikt;
-window.lukkVetFakturaVisning = lukkVetFakturaVisning;
+window.forhandsvisVetFakturaFraOversikt = forhandsvisVetFakturaFraOversikt;
 window.fakturerVetJournalFraOversikt = fakturerVetJournalFraOversikt;
 window.skrivUtVetFakturaFraOversikt = skrivUtVetFakturaFraOversikt;
 window.lagVetKreditnotaFraOversiktFaktura = lagVetKreditnotaFraOversiktFaktura;
@@ -629,7 +598,18 @@ function erKreditnotaFaktura(f) {
 }
 
 function mvaBelopMedFortegn(f, felt) {
-  const tall = Number(f?.[felt] || 0);
+  const eks = Number(f?.eks_mva || 0);
+  let tall = Number(f?.[felt] || 0);
+
+  // Robust reparasjon: gamle fakturaer kan være lagret med mva = 0 selv om
+  // eks. mva er positivt. Da skal 25 % brukes som standard.
+  if (felt === "mva" && eks !== 0 && (!Number.isFinite(tall) || tall === 0)) {
+    tall = Math.abs(eks) * 0.25;
+  }
+  if (felt === "inkl_mva" && eks !== 0 && (!Number.isFinite(tall) || tall === 0 || Math.abs(tall) === Math.abs(eks))) {
+    const mva = Number(f?.mva || 0) || Math.abs(eks) * 0.25;
+    tall = Math.abs(eks) + Math.abs(mva);
+  }
   if (!Number.isFinite(tall)) return 0;
 
   // Faktura = positivt salg / utgående MVA.
@@ -639,11 +619,77 @@ function mvaBelopMedFortegn(f, felt) {
   return tall;
 }
 
+function vetMvaSatsFraJournal(j) {
+  const n = Number(j?.mva_sats ?? j?.mva_prosent ?? j?.mva ?? 25);
+  return Number.isFinite(n) && n > 0 && n <= 100 ? n : 25;
+}
+
+function vetFakturaDatoFraJournaler(journaler) {
+  const j = (journaler || []).find(x => x?.fakturadato || x?.faktura_dato || x?.dato) || {};
+  const verdi = j.fakturadato || j.faktura_dato || j.dato || "";
+  const tekst = String(verdi || "");
+  if (/^\d{4}-\d{2}-\d{2}/.test(tekst)) return tekst.slice(0, 10);
+  const d = new Date(tekst);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+function byggMvaFakturaerFraJournal() {
+  const journaler = (typeof vetJournal !== "undefined" && Array.isArray(vetJournal)) ? vetJournal : (Array.isArray(window.vetJournal) ? window.vetJournal : []);
+  const map = new Map();
+  journaler.forEach(j => {
+    const nr = String(j?.fakturanr || "").trim();
+    if (!nr) return;
+    if (!map.has(nr)) map.set(nr, []);
+    map.get(nr).push(j);
+  });
+  return Array.from(map.entries()).map(([nr, js]) => {
+    const eks = js.reduce((s, j) => s + Number(j.belop_eks_mva || 0), 0);
+    const mva = js.reduce((s, j) => s + Number(j.belop_eks_mva || 0) * vetMvaSatsFraJournal(j) / 100, 0);
+    const betalt = js.some(j => j.betalt === true || String(j.betalingsstatus || j.status || "").toLowerCase() === "betalt");
+    return {
+      id: nr,
+      fakturanr: nr,
+      dato: vetFakturaDatoFraJournaler(js),
+      kunden_id: js[0]?.dyreeier_id || js[0]?.kunde_id || null,
+      eks_mva: eks,
+      mva: mva,
+      inkl_mva: eks + mva,
+      er_kreditnota: false,
+      status: "fakturert",
+      betalingsstatus: betalt ? "betalt" : "ubetalt",
+      betalt: betalt,
+      _fra_journal: true
+    };
+  });
+}
+
+function slåSammenMvaFakturaer(fakturaer, journalFakturaer) {
+  const map = new Map();
+  (fakturaer || []).forEach(f => {
+    const nr = String(f?.fakturanr || f?.faktura_nr || f?.faktura_nummer || f?.id || "").trim();
+    if (nr) map.set(nr, f);
+  });
+  (journalFakturaer || []).forEach(f => {
+    const nr = String(f?.fakturanr || f?.id || "").trim();
+    if (!nr) return;
+    const eksisterende = map.get(nr);
+    // Journal er fasit når faktura-tabellen mangler beløp/MVA, har 0-MVA-feilen, eller mangler helt.
+    if (!eksisterende || Number(eksisterende.eks_mva || 0) === 0 || Number(eksisterende.mva || 0) === 0) {
+      map.set(nr, Object.assign({}, eksisterende || {}, f));
+    }
+  });
+  return Array.from(map.values());
+}
+
 function hentMvaFakturaer() {
   const fra = vetTekst("adminOkonomiFraDato");
   const til = vetTekst("adminOkonomiTilDato");
 
-  return (vetFakturaer || []).filter(f => {
+  const fraFakturatabell = Array.isArray(vetFakturaer) ? vetFakturaer : [];
+  const fraJournal = byggMvaFakturaerFraJournal();
+  const alle = slåSammenMvaFakturaer(fraFakturatabell, fraJournal);
+
+  return alle.filter(f => {
     const dato = fakturaDatoKort(f);
     if (fra && dato && dato < fra) return false;
     if (til && dato && dato > til) return false;
@@ -915,11 +961,12 @@ function hentFakturaKlinikk() {
   return vetKlinikker.find(k => String(k.id) === String(klinikkId)) || vetKlinikker[0] || {};
 }
 
-function hentFakturaVippsHtml(klinikk) {
+function hentFakturaVippsHtml(klinikk, rettilommaProfil) {
+  const rp = rettilommaProfil || window.vetRettilommaFakturaprofil || null;
   const k = klinikk || {};
   const klinikkId = k.id || vetAktivKlinikkId || vetTekst("klinikkId");
-  const vippsNr = k.vipps_nr || (klinikkId ? localStorage.getItem("vetVipps_" + klinikkId + "_nr") : "") || vetTekst("klinikkVippsNr") || "";
-  const vippsTil = k.vipps_til || (klinikkId ? localStorage.getItem("vetVipps_" + klinikkId + "_til") : "") || vetTekst("klinikkVippsTil") || k.navn || "";
+  const vippsNr = (rp && rp.vipps_nr) || k.vipps_nr || (klinikkId ? localStorage.getItem("vetVipps_" + klinikkId + "_nr") : "") || vetTekst("klinikkVippsNr") || "";
+  const vippsTil = (rp && rp.vipps_til) || k.vipps_til || (klinikkId ? localStorage.getItem("vetVipps_" + klinikkId + "_til") : "") || vetTekst("klinikkVippsTil") || (rp && rp.firmanavn) || k.navn || "";
 
   if (!vippsNr && !vippsTil) return "";
 
@@ -1022,8 +1069,9 @@ function skrivUtVetKreditnota(original, kreditnr) {
   const eks = Number(original.eks_mva || 0);
   const mva = Number(original.mva || 0);
   const inkl = Number(original.inkl_mva || 0);
-  const logoHtml = klinikk.logo_url
-    ? `<img src="${htmlEscape(klinikk.logo_url)}" alt="Logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
+  const fakturaLogoUrl = ((window.vetRettilommaFakturaprofil || {}).logo_url) || klinikk.logo_url || "";
+  const logoHtml = fakturaLogoUrl
+    ? `<img src="${htmlEscape(fakturaLogoUrl)}" alt="Rett i Lomma-logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
     : "";
 
   const printHtml = `<!DOCTYPE html>
@@ -1044,6 +1092,7 @@ function skrivUtVetKreditnota(original, kreditnr) {
   .total { font-size:18px; font-weight:bold; border-top:2px solid #222; padding-top:8px; }
   .vipps-boks { margin-top:28px; padding:14px 16px; border:2px solid #d00; border-radius:8px; max-width:360px; }
   .vipps-tittel { color:#d00; font-size:22px; font-weight:bold; margin-bottom:8px; }
+  .ril-bunntekst { margin-top:30px; padding-top:12px; border-top:1px solid #ddd; font-size:12px; color:#444; }
 
   @page {
     margin: 18mm;
@@ -1057,10 +1106,21 @@ function skrivUtVetKreditnota(original, kreditnr) {
   @media print {
     .utskrift-sideinfo { display:none; }
   }
-  @media print { button { display:none; } body { margin:0; } }
+
+  .utskrift-verktolinje { position: fixed; top: 12px; right: 12px; z-index: 99999; padding: 10px; background: #ffffff; border: 2px solid #1f6feb; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.22); display: flex; gap: 8px; align-items: center; }
+  .utskrift-verktolinje button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: 14px; }
+  .utskrift-verktolinje .print-knapp { background: #1f6feb; color: #fff; }
+  .utskrift-verktolinje .lukk-knapp { background: #555; color: #fff; }
+  .utskrift-topplass { height: 58px; }
+  @media print { .utskrift-verktolinje, button { display:none !important; } .utskrift-topplass { display:none !important; } body { margin:0; } }
 </style>
 </head>
 <body>
+  <div class="utskrift-verktolinje">
+    <button type="button" class="print-knapp" onclick="window.print()">Skriv ut faktura</button>
+    <button type="button" class="lukk-knapp" onclick="window.close()">Lukk</button>
+  </div>
+  <div class="utskrift-topplass"></div>
   <div class="topp">
     <div>
       ${logoHtml}<br>
@@ -1096,9 +1156,9 @@ function skrivUtVetKreditnota(original, kreditnr) {
     <tr><td class="total">Sum kreditert</td><td class="right total">-${formaterKr(inkl)} kr</td></tr>
   </table>
 
-  ${hentFakturaVippsHtml(klinikk)}
+  ${hentFakturaVippsHtml(klinikk, rettilommaProfil)}
+  ${vetRilBunntekstHtml(rettilommaProfil)}
 
-  <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
@@ -1108,8 +1168,40 @@ function skrivUtVetKreditnota(original, kreditnr) {
     return;
   }
   vindu.document.open();
-  vindu.document.write(printHtml);
+  vindu.document.write(window.vetSanitizeHtml ? window.vetSanitizeHtml(printHtml) : printHtml);
   vindu.document.close();
+}
+
+
+function vetRilProfilVerdi(p, k, fallback = "") {
+  return p && p[k] != null && p[k] !== "" ? p[k] : fallback;
+}
+function vetRilMultilineHtml(v) {
+  return htmlEscape(v || "").replace(/\n/g, "<br>");
+}
+function vetRilAvsenderHtml(profil, klinikkFallback) {
+  const p = profil || {};
+  const k = klinikkFallback || {};
+  const navn = vetRilProfilVerdi(p, "firmanavn", "Rett i Lomma");
+  const brevhode = vetRilProfilVerdi(p, "brevhode_tekst", "");
+  const adresse = [p.adresse, p.poststed].filter(Boolean).join(" ");
+  const kontakt = [p.telefon, p.epost, p.nettside].filter(Boolean).join(" · ");
+  const org = [p.orgnr ? "Org.nr. " + p.orgnr : "", p.mva_nr || ""].filter(Boolean).join(" · ");
+  return `
+    <strong>${htmlEscape(navn)}</strong><br>
+    ${brevhode ? vetRilMultilineHtml(brevhode) + "<br>" : ""}
+    ${adresse ? htmlEscape(adresse) + "<br>" : ""}
+    ${kontakt ? htmlEscape(kontakt) + "<br>" : ""}
+    ${org ? htmlEscape(org) : ""}
+  `;
+}
+function vetRilBunntekstHtml(profil) {
+  const p = profil || {};
+  const deler = [];
+  if (p.brevfot_tekst) deler.push(vetRilMultilineHtml(p.brevfot_tekst));
+  const betaling = [p.bankkonto ? "Bankkonto: " + p.bankkonto : "", p.iban ? "IBAN: " + p.iban : "", p.bic ? "BIC: " + p.bic : "", p.vipps_nr ? "Vipps: " + p.vipps_nr : ""].filter(Boolean).join(" · ");
+  if (betaling) deler.push(htmlEscape(betaling));
+  return deler.length ? `<div class="ril-bunntekst">${deler.join("<br>")}</div>` : "";
 }
 
 async function skrivUtVetFaktura() {
@@ -1191,8 +1283,15 @@ async function skrivUtVetFaktura() {
     return;
   }
 
-  const logoHtml = klinikk.logo_url
-    ? `<img src="${htmlEscape(klinikk.logo_url)}" alt="Logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
+  let rettilommaProfil = window.vetRettilommaFakturaprofil || null;
+  try {
+    rettilommaProfil = typeof window.vetHentRettilommaFakturaprofil === "function"
+      ? await window.vetHentRettilommaFakturaprofil()
+      : rettilommaProfil;
+  } catch(e) {}
+  const fakturaLogoUrl = (rettilommaProfil && rettilommaProfil.logo_url) || klinikk.logo_url || "";
+  const logoHtml = fakturaLogoUrl
+    ? `<img src="${htmlEscape(fakturaLogoUrl)}" alt="Rett i Lomma-logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
     : "";
 
   const printHtml = `<!DOCTYPE html>
@@ -1229,16 +1328,25 @@ async function skrivUtVetFaktura() {
   @media print {
     .utskrift-sideinfo { display:none; }
   }
-  @media print { button { display:none; } body { margin:0; } }
+
+  .utskrift-verktolinje { position: fixed; top: 12px; right: 12px; z-index: 99999; padding: 10px; background: #ffffff; border: 2px solid #1f6feb; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.22); display: flex; gap: 8px; align-items: center; }
+  .utskrift-verktolinje button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: 14px; }
+  .utskrift-verktolinje .print-knapp { background: #1f6feb; color: #fff; }
+  .utskrift-verktolinje .lukk-knapp { background: #555; color: #fff; }
+  .utskrift-topplass { height: 58px; }
+  @media print { .utskrift-verktolinje, button { display:none !important; } .utskrift-topplass { display:none !important; } body { margin:0; } }
 </style>
 </head>
 <body>
+  <div class="utskrift-verktolinje">
+    <button type="button" class="print-knapp" onclick="window.print()">Skriv ut faktura</button>
+    <button type="button" class="lukk-knapp" onclick="window.close()">Lukk</button>
+  </div>
+  <div class="utskrift-topplass"></div>
   <div class="topp">
     <div>
       <div class="logo">${logoHtml}</div>
-      <strong>${htmlEscape(klinikk.navn || "Klinikk")}</strong><br>
-      ${htmlEscape(klinikk.adresse || "")}<br>
-      ${htmlEscape(klinikk.telefon || "")} ${htmlEscape(klinikk.epost || "")}
+      ${vetRilAvsenderHtml(rettilommaProfil, klinikk)}
     </div>
     <div class="right">
       <h1>FAKTURA</h1>
@@ -1258,6 +1366,7 @@ async function skrivUtVetFaktura() {
     <div class="kort-print">
       <strong>Gjelder</strong><br>
       Veterinærbehandling, kjøring og varer/medisiner fra journal.<br>
+      <strong>Klinikk:</strong> ${htmlEscape(klinikk.navn || "")}<br>
       <strong>Behandler:</strong> ${htmlEscape(behandlere || "Ukjent")}
     </div>
   </div>
@@ -1291,14 +1400,14 @@ async function skrivUtVetFaktura() {
     <tr><td class="total">Å betale</td><td class="right total">${formaterKr(sumInk)} kr</td></tr>
   </table>
 
-  ${hentFakturaVippsHtml(klinikk)}
+  ${hentFakturaVippsHtml(klinikk, rettilommaProfil)}
+  ${vetRilBunntekstHtml(rettilommaProfil)}
 
-  <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
   vindu.document.open();
-  vindu.document.write(printHtml);
+  vindu.document.write(window.vetSanitizeHtml ? window.vetSanitizeHtml(printHtml) : printHtml);
   vindu.document.close();
 
   vetMelding("fakturaMelding", "Faktura lagret og journalene er merket som fakturert: " + fakturanr);
@@ -1353,12 +1462,13 @@ function skrivUtVetPurring(faktura) {
   nyForfall.setDate(nyForfall.getDate() + 7);
   const nyForfallsdato = nyForfall.toISOString().slice(0, 10);
   const eks = Number(faktura.eks_mva || 0);
-  const mva = Number(faktura.mva || 0);
-  const inkl = Number(faktura.inkl_mva || 0);
+  const mva = Number(faktura.mva || 0) || (eks ? Math.abs(eks) * 0.25 : 0);
+  const inkl = Number(faktura.inkl_mva || 0) || (eks + mva);
   const gebyr = Number(faktura.purregebyr || 0);
   const total = inkl + gebyr;
-  const logoHtml = klinikk.logo_url
-    ? `<img src="${htmlEscape(klinikk.logo_url)}" alt="Logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
+  const fakturaLogoUrl = ((window.vetRettilommaFakturaprofil || {}).logo_url) || klinikk.logo_url || "";
+  const logoHtml = fakturaLogoUrl
+    ? `<img src="${htmlEscape(fakturaLogoUrl)}" alt="Rett i Lomma-logo" style="max-height:90px; max-width:260px; object-fit:contain;">`
     : "";
 
   const printHtml = `<!DOCTYPE html>
@@ -1393,10 +1503,21 @@ function skrivUtVetPurring(faktura) {
       color: #555;
     }
   }
-  @media print { button { display:none; } body { margin:0; } }
+
+  .utskrift-verktolinje { position: fixed; top: 12px; right: 12px; z-index: 99999; padding: 10px; background: #ffffff; border: 2px solid #1f6feb; border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.22); display: flex; gap: 8px; align-items: center; }
+  .utskrift-verktolinje button { border: 0; border-radius: 8px; padding: 10px 14px; cursor: pointer; font-weight: 700; font-size: 14px; }
+  .utskrift-verktolinje .print-knapp { background: #1f6feb; color: #fff; }
+  .utskrift-verktolinje .lukk-knapp { background: #555; color: #fff; }
+  .utskrift-topplass { height: 58px; }
+  @media print { .utskrift-verktolinje, button { display:none !important; } .utskrift-topplass { display:none !important; } body { margin:0; } }
 </style>
 </head>
 <body>
+  <div class="utskrift-verktolinje">
+    <button type="button" class="print-knapp" onclick="window.print()">Skriv ut faktura</button>
+    <button type="button" class="lukk-knapp" onclick="window.close()">Lukk</button>
+  </div>
+  <div class="utskrift-topplass"></div>
   <div class="topp">
     <div>
       ${logoHtml}<br>
@@ -1463,7 +1584,6 @@ function skrivUtVetPurring(faktura) {
 
   ${hentFakturaVippsHtml(klinikk)}
 
-  <script>window.onload = () => { window.print(); };</script>
 </body>
 </html>`;
 
@@ -1473,8 +1593,239 @@ function skrivUtVetPurring(faktura) {
     return;
   }
   vindu.document.open();
-  vindu.document.write(printHtml);
+  vindu.document.write(window.vetSanitizeHtml ? window.vetSanitizeHtml(printHtml) : printHtml);
   vindu.document.close();
   vetMelding("fakturaMelding", "Purring laget for faktura: " + fakturanr);
 }
 
+
+/* ===== SYSTEMATISK MVA- OG FAKTURA-FIX 2026-07-07 =====
+   Rører ikke innlogging eller adminmeny. Retter bare faktura, MVA og oversikten.
+   - Ingen bruk av public.fakturaer for lagring.
+   - Faktura lagres på vet_journal med fakturert + fakturanr.
+   - MVA bygges fra journal/fakturalinjer når fakturaer-tabellen mangler.
+   - Fakturer én gang. Neste forsøk åpner kopi.
+*/
+(function(){
+  function esc(v){ return (typeof htmlEscape === 'function' ? htmlEscape(v) : String(v ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]))); }
+  function kr(v){ return (typeof formaterKr === 'function' ? formaterKr(v) : Number(v || 0).toLocaleString('nb-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })); }
+  function msg(id, text){ if (typeof vetMelding === 'function') vetMelding(id, text); }
+  function journals(){ return window.vetJournal || vetJournal || []; }
+  function owners(){ return window.vetDyreeiere || vetDyreeiere || []; }
+  function animals(){ return window.vetDyr || vetDyr || []; }
+  function jErFakturert(j){ return j?.fakturert === true || String(j?.fakturert).toLowerCase() === 'true' || String(j?.fakturanr || '').trim() !== ''; }
+  function satsForJournal(j){ const n = Number(j?.mva_sats ?? j?.mva_prosent ?? j?.mva ?? 25); return Number.isFinite(n) && n > 0 && n <= 100 ? n : 25; }
+  function eierId(j){
+    if (typeof finnDyreeierIdForJournal === 'function') return finnDyreeierIdForJournal(j);
+    const dyr = animals().find(d => String(d.id) === String(j?.dyr_id)) || null;
+    return String(j?.dyreeier_id || dyr?.dyreeier_id || dyr?.eier_id || '');
+  }
+  function eierNavn(j){
+    if (typeof hentJournalEierNavn === 'function') return hentJournalEierNavn(j);
+    return owners().find(e => String(e.id) === String(eierId(j)))?.navn || '';
+  }
+  function dyrNavn(j){
+    if (typeof hentJournalDyrNavn === 'function') return hentJournalDyrNavn(j);
+    return animals().find(d => String(d.id) === String(j?.dyr_id))?.navn || '';
+  }
+  function kundeFraJournal(j){ return owners().find(e => String(e.id) === String(eierId(j))) || {}; }
+  function fakturanrNy(){ return 'VET-' + new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 12); }
+  function knapp(label, cls, onclick, extra){ return '<button type="button" class="'+(cls||'secondary')+'" onclick="'+onclick+'" style="padding:2px 6px;font-size:11px;line-height:1.2;margin:1px 2px 1px 0;white-space:nowrap;" '+(extra||'')+'>'+esc(label)+'</button>'; }
+
+  function fakturaLinjerFraJournaler(journaler){
+    let linjer = [];
+    try { if (typeof lagFakturaLinjerFraJournaler === 'function') linjer = lagFakturaLinjerFraJournaler(journaler) || []; } catch(e) { linjer = []; }
+    if (linjer.length) return linjer.map(l => ({ tekst:l.tekst || l.beskrivelse || '', behandler:l.behandler || '', antall:Number(l.antall || 1), pris:Number(l.pris || l.sum || 0), sum:Number(l.sum || 0) }));
+    return (journaler || []).map(j => {
+      const sum = Number(j.belop_eks_mva || 0);
+      return { tekst: j.type || j.behandling || 'Veterinærbehandling', behandler: j.behandler || j.behandler_navn || '', antall: 1, pris: sum, sum };
+    }).filter(l => Number(l.sum || 0) !== 0);
+  }
+
+  function summerJournaler(journaler){
+    const eks = (journaler || []).reduce((s, j) => s + Number(j.belop_eks_mva || 0), 0);
+    // Per journal gjør at fremtidige journaler med annen MVA-sats fortsatt blir riktige.
+    const mva = (journaler || []).reduce((s, j) => s + Number(j.belop_eks_mva || 0) * satsForJournal(j) / 100, 0);
+    return { eks, mva, inkl: eks + mva };
+  }
+
+  function fakturaFraJournaler(nr){
+    const js = journals().filter(j => String(j.fakturanr || '').trim() === String(nr || '').trim());
+    if (!js.length) return null;
+    const sum = summerJournaler(js);
+    const betalt = js.some(j => j.betalt === true || String(j.betalingsstatus || '').toLowerCase() === 'betalt');
+    return { id:nr, fakturanr:nr, dato:String(js[0].fakturadato || js[0].faktura_dato || js[0].dato || '').slice(0,10), forfallsdato:String(js[0].forfallsdato || js[0].forfall || '').slice(0,10), kunden_id:eierId(js[0]), eks_mva:sum.eks, mva:sum.mva, inkl_mva:sum.inkl, status:'fakturert', betalingsstatus:betalt?'betalt':'ubetalt', betalt };
+  }
+
+  window.byggVetFakturaerFraJournal = function(){
+    const map = new Map();
+    journals().forEach(j => {
+      const nr = String(j.fakturanr || '').trim();
+      if (!nr) return;
+      if (!map.has(nr)) map.set(nr, []);
+      map.get(nr).push(j);
+    });
+    return Array.from(map.keys()).map(fakturaFraJournaler).filter(Boolean).sort((a,b)=>String(b.dato||'').localeCompare(String(a.dato||'')));
+  };
+
+  window.lastVetFakturaer = async function(){
+    // Unngå feil dersom public.fakturaer ikke finnes. MVA hentes da fra vet_journal.
+    try {
+      const ids = new Set(owners().map(e => String(e.id)).filter(Boolean));
+      if (ids.size) {
+        const { data, error } = await supabaseClient.from('fakturaer').select('id,fakturanr,dato,eks_mva,mva,inkl_mva,er_kreditnota,kreditnota_for,kunden_id,status,betalingsstatus,betalt').in('kunden_id', Array.from(ids)).order('dato', { ascending:false });
+        if (!error && Array.isArray(data) && data.length) {
+          const fraJournal = window.byggVetFakturaerFraJournal ? window.byggVetFakturaerFraJournal() : [];
+          const map = new Map();
+          data.forEach(f => {
+            const nr = String(f.fakturanr || f.id || '').trim();
+            if (nr) map.set(nr, f);
+          });
+          fraJournal.forEach(f => {
+            const nr = String(f.fakturanr || f.id || '').trim();
+            const old = map.get(nr);
+            if (!old || Number(old.eks_mva || 0) === 0 || Number(old.mva || 0) === 0) map.set(nr, Object.assign({}, old || {}, f));
+          });
+          window.vetFakturaer = vetFakturaer = Array.from(map.values());
+          return;
+        }
+      }
+    } catch(e) {}
+    window.vetFakturaer = vetFakturaer = window.byggVetFakturaerFraJournal();
+  };
+
+  function finnFaktura(nr){
+    const f = (window.vetFakturaer || vetFakturaer || []).find(x => String(x.fakturanr || x.id || '').trim() === String(nr || '').trim());
+    return f || fakturaFraJournaler(nr);
+  }
+  window.finnVetFakturaFraFakturanr = finnFaktura;
+
+  function erBetalt(nr){ const f = finnFaktura(nr); return !!(f && (f.betalt === true || String(f.betalingsstatus || f.status || '').toLowerCase() === 'betalt')); }
+
+  window.tegnAdminOkonomiOversikt = function(){
+    const liste = document.getElementById('adminOkonomiListe');
+    const summer = document.getElementById('adminOkonomiSummer');
+    if (!liste || !summer) return;
+    const journaler = typeof hentAdminOkonomiJournaler === 'function' ? hentAdminOkonomiJournaler() : journals();
+    const alle = journals();
+    const fakturertAlle = alle.filter(jErFakturert);
+    const ikkeFakturertAlle = alle.filter(j => !jErFakturert(j));
+    const sumEks = r => r.reduce((s,j)=>s+Number(j.belop_eks_mva||0),0);
+    const sumMva = r => r.reduce((s,j)=>s+Number(j.belop_eks_mva||0)*satsForJournal(j)/100,0);
+    summer.innerHTML = '<div class="okonomi-boks">Valgt visning<strong>'+kr(sumEks(journaler))+' kr</strong><span class="lite">Eks. mva: '+journaler.length+' journal(er) | MVA '+kr(sumMva(journaler))+' kr</span></div><div class="okonomi-boks">Ikke fakturert<strong class="okonomi-advarsel">'+kr(sumEks(ikkeFakturertAlle))+' kr</strong><span class="lite">MVA '+kr(sumMva(ikkeFakturertAlle))+' kr</span></div><div class="okonomi-boks">Fakturert<strong>'+kr(sumEks(fakturertAlle))+' kr</strong><span class="lite">MVA '+kr(sumMva(fakturertAlle))+' kr</span></div>';
+    if (!journaler.length) { liste.innerHTML = '<p class="lite">Ingen journaler funnet for valgt filter.</p>'; return; }
+    const rows = journaler.map(j => {
+      const id = esc(j.id || '');
+      const nr = esc(j.fakturanr || '');
+      const fakturert = jErFakturert(j);
+      let h = '';
+      if (!fakturert) {
+        h += knapp('Vis faktura','secondary',"forhandsvisVetFakturaFraOversikt('"+id+"')");
+        h += knapp('Fakturer','primary',"fakturerVetJournalFraOversikt('"+id+"')");
+      } else {
+        h += knapp('Vis faktura','secondary',"skrivUtVetFakturaFraOversikt('"+nr+"',false)");
+        h += knapp('Kopi','secondary',"skrivUtVetFakturaFraOversikt('"+nr+"',true)");
+        h += knapp('Krediter','danger',"lagVetKreditnotaFraOversiktFaktura('"+nr+"')");
+        h += knapp('Sett betalt','secondary',"settVetFakturaBetaltFraOversiktFaktura('"+nr+"')", erBetalt(j.fakturanr) ? 'disabled title="Faktura er allerede betalt"' : '');
+        h += knapp('Purring','danger',"lagVetPurringFraOversiktFaktura('"+nr+"')");
+      }
+      return '<tr><td>'+esc(j.dato||'')+'</td><td>'+esc(eierNavn(j))+'</td><td>'+esc(dyrNavn(j))+'</td><td>'+esc(j.type||'')+'</td><td>'+(fakturert?'Fakturert':'<span class="okonomi-advarsel">Ikke fakturert</span>')+'</td><td style="text-align:right;">'+kr(j.belop_eks_mva||0)+' kr</td><td>'+esc(j.fakturanr||'')+'</td><td class="vet-faktura-handlinger">'+h+'</td></tr>';
+    }).join('');
+    liste.innerHTML = '<table class="okonomi-tabell"><thead><tr><th>Dato</th><th>Dyreeier</th><th>Dyr</th><th>Type</th><th>Status</th><th style="text-align:right;">Beløp eks. mva</th><th>Faktura</th><th>Handling</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  };
+
+  function apneFakturaHtml(tittel, nr, journaler, opts){
+    opts = opts || {};
+    const js = journaler || [];
+    const linjer = fakturaLinjerFraJournaler(js);
+    const sum = summerJournaler(js);
+    const k = typeof hentFakturaKlinikk === 'function' ? hentFakturaKlinikk() : {};
+    const kunde = kundeFraJournal(js[0] || {});
+    const dato = new Date().toISOString().slice(0,10);
+    const logoHtml = k.logo_url ? '<img src="'+esc(k.logo_url)+'" alt="Logo" style="max-height:90px;max-width:260px;object-fit:contain;">' : '';
+    const linjerHtml = linjer.map(l => '<tr><td>'+esc(l.tekst)+'</td><td>'+esc(l.behandler||'')+'</td><td class="right">'+kr(l.antall)+'</td><td class="right">'+kr(l.pris)+'</td><td class="right">'+kr(l.sum)+'</td></tr>').join('') || '<tr><td>Faktura '+esc(nr)+'</td><td></td><td class="right">1</td><td class="right">'+kr(sum.eks)+'</td><td class="right">'+kr(sum.eks)+'</td></tr>';
+    const dokumentNavn = opts.kopi ? 'kopi' : String(tittel || '').toLowerCase().includes('kredit') ? 'kreditnota' : 'faktura';
+    const skrivUtTekst = 'Skriv ut ' + dokumentNavn;
+    const knapper = opts.preview
+      ? '<div class="knapper"><button class="primary" onclick="if(window.opener&&window.opener.fakturerVetJournalFraOversikt){window.opener.fakturerVetJournalFraOversikt(\''+esc(js[0]?.id||'')+'\');}window.close();">Fakturer</button><button class="secondary" onclick="window.print();">'+esc(skrivUtTekst)+'</button><button class="secondary" onclick="window.close();">Lukk</button></div><div class="preview">FORHÅNDSVISNING – ikke fakturert. Trykk «Fakturer» for å lage og lagre faktura.</div>'
+      : '<div class="knapper"><button class="secondary" onclick="window.print();">'+esc(skrivUtTekst)+'</button><button class="secondary" onclick="window.close();">Lukk</button></div>';
+    const kopi = opts.kopi ? '<div class="preview kopi">KOPI – fakturaen er allerede opprettet.</div>' : '';
+    const html = '<!DOCTYPE html><html lang="no"><head><meta charset="UTF-8"><title>'+esc(tittel)+' '+esc(nr||'')+'</title><style>body{font-family:Arial,sans-serif;margin:24px;color:#222}.knapper{position:sticky;top:0;background:#fff;padding:12px 0 16px;border-bottom:2px solid #1f6feb;margin-bottom:18px;z-index:99999}button{border:0;border-radius:6px;padding:10px 14px;margin-right:8px;font-weight:bold}.primary{background:#1f6feb;color:#fff}.secondary{background:#1f6feb;color:#fff}.preview{margin:12px 0;padding:12px;border:2px dashed #d00;color:#d00;font-weight:bold}.kopi{border-color:#555;color:#333}.topp{display:flex;justify-content:space-between;gap:30px;align-items:flex-start;border-bottom:2px solid #222;padding-bottom:18px}h1{margin:0;font-size:30px;letter-spacing:1px}.right{text-align:right}.boks{margin-top:22px;display:grid;grid-template-columns:1fr 1fr;gap:24px}.kort-print{border:1px solid #ddd;padding:14px}table{width:100%;border-collapse:collapse;margin-top:24px;font-size:14px}th,td{padding:8px;border-bottom:1px solid #ddd;vertical-align:top}th{text-align:left;background:#f4f6f8}.summer{margin-left:auto;margin-top:20px;width:320px}.summer td{border-bottom:0;padding:5px 0}.total{font-size:18px;font-weight:bold;border-top:2px solid #222;padding-top:8px}@media print{.knapper,.preview button,button{display:none}body{margin:0}}</style></head><body>'+knapper+kopi+'<div class="topp"><div><div>'+logoHtml+'</div><strong>'+esc(k.navn||'Klinikk')+'</strong><br>'+esc(k.adresse||'')+'<br>'+esc(k.telefon||'')+' '+esc(k.epost||'')+'</div><div class="right"><h1>'+esc(tittel)+'</h1><p><strong>Fakturanr:</strong> '+esc(nr||'FORHÅNDSVISNING')+'<br><strong>Dato:</strong> '+esc(dato)+'</p></div></div><div class="boks"><div class="kort-print"><strong>Kunde</strong><br>'+esc(kunde.navn||'')+'<br>'+esc(kunde.adresse||'')+'<br>'+esc(kunde.epost||'')+' '+esc(kunde.telefon||'')+'</div><div class="kort-print"><strong>Gjelder</strong><br>Veterinærbehandling, kjøring og varer/medisiner fra journal.</div></div><table><thead><tr><th>Beskrivelse</th><th>Behandler</th><th class="right">Antall</th><th class="right">Pris eks. mva</th><th class="right">Sum eks. mva</th></tr></thead><tbody>'+linjerHtml+'</tbody></table><table class="summer"><tr><td>Sum eks. mva</td><td class="right">'+kr(sum.eks)+' kr</td></tr><tr><td>MVA 25%</td><td class="right">'+kr(sum.mva)+' kr</td></tr><tr><td class="total">Å betale</td><td class="right total">'+kr(sum.inkl)+' kr</td></tr></table>'+(typeof hentFakturaVippsHtml==='function'?hentFakturaVippsHtml(k):'')+'</body></html>';
+    const w = window.open('', '_blank');
+    if (!w) { msg('adminOkonomiMelding', 'Kunne ikke åpne faktura. Tillat popup-vindu for siden.'); return; }
+    w.document.open(); w.document.write(window.vetSanitizeHtml ? window.vetSanitizeHtml(html) : html); w.document.close();
+  }
+
+  window.forhandsvisVetFakturaFraOversikt = function(journalId){
+    msg('adminOkonomiMelding','');
+    const journal = journals().find(j => String(j.id) === String(journalId));
+    if (!journal) { msg('adminOkonomiMelding','Fant ikke journalen som skal forhåndsvises.'); return; }
+    if (jErFakturert(journal)) { window.skrivUtVetFakturaFraOversikt(journal.fakturanr, false); return; }
+    const eid = eierId(journal);
+    const js = journals().filter(j => !jErFakturert(j) && String(eierId(j)) === String(eid));
+    apneFakturaHtml('FAKTURA', 'FORHÅNDSVISNING', js.length ? js : [journal], { preview:true });
+  };
+
+  window.fakturerVetJournalFraOversikt = async function(journalId){
+    msg('adminOkonomiMelding','');
+    const journal = journals().find(j => String(j.id) === String(journalId));
+    if (!journal) { msg('adminOkonomiMelding','Fant ikke journalen som skal faktureres.'); return; }
+    if (jErFakturert(journal)) { msg('adminOkonomiMelding','Journalen er allerede fakturert. Åpner kopi.'); window.skrivUtVetFakturaFraOversikt(journal.fakturanr, true); return; }
+    const eid = eierId(journal);
+    const js = journals().filter(j => !jErFakturert(j) && String(eierId(j)) === String(eid));
+    if (!js.length) { msg('adminOkonomiMelding','Fant ingen journaler å fakturere.'); return; }
+    const navn = kundeFraJournal(journal).navn || 'denne dyreeieren';
+    if (!confirm('Lage faktura for alle ikke-fakturerte journaler hos ' + navn + '?')) return;
+    const nr = fakturanrNy();
+    const ids = js.map(j => j.id).filter(Boolean);
+    const { error } = await supabaseClient.from('vet_journal').update({ fakturert:true, fakturanr:nr }).in('id', ids);
+    if (error) { msg('adminOkonomiMelding','Faktura ble ikke lagret på journal: ' + error.message); return; }
+    js.forEach(j => { j.fakturert = true; j.fakturanr = nr; });
+    window.vetFakturaer = vetFakturaer = window.byggVetFakturaerFraJournal();
+    msg('adminOkonomiMelding','Faktura lagret på journal: ' + nr);
+    try { if (typeof lastJournal === 'function') await lastJournal(); } catch(e) {}
+    try { window.vetFakturaer = vetFakturaer = window.byggVetFakturaerFraJournal(); } catch(e) {}
+    try { window.tegnAdminOkonomiOversikt(); } catch(e) {}
+    try { if (typeof tegnAdminMvaOversikt === 'function') tegnAdminMvaOversikt(); } catch(e) {}
+    apneFakturaHtml('FAKTURA', nr, js, { kopi:false });
+    try { if (typeof visVetSide === 'function') visVetSide('okonomiSide'); } catch(e) {}
+    try { window.tegnAdminOkonomiOversikt(); } catch(e) {}
+    try { if (typeof tegnAdminMvaOversikt === 'function') tegnAdminMvaOversikt(); } catch(e) {}
+  };
+
+  window.skrivUtVetFakturaFraOversikt = function(fakturanr, kopi){
+    msg('adminOkonomiMelding','');
+    const nr = String(fakturanr || '').trim();
+    const js = journals().filter(j => String(j.fakturanr || '').trim() === nr);
+    if (!nr || !js.length) { msg('adminOkonomiMelding','Fant ikke fakturaen på journal. Oppdater oversikten og prøv igjen.'); return; }
+    apneFakturaHtml(kopi ? 'FAKTURAKOPI' : 'FAKTURA', nr, js, { kopi:!!kopi });
+  };
+  window.skrivUtVetFakturaKopiFraOversikt = function(fakturanr){ window.skrivUtVetFakturaFraOversikt(fakturanr, true); };
+
+  window.settVetFakturaBetaltFraOversiktFaktura = async function(fakturanr){
+    msg('adminOkonomiMelding','');
+    const nr = String(fakturanr || '').trim();
+    const ids = journals().filter(j => String(j.fakturanr || '').trim() === nr).map(j => j.id).filter(Boolean);
+    if (!ids.length) { msg('adminOkonomiMelding','Fant ikke fakturaen på journal.'); return; }
+    const { error } = await supabaseClient.from('vet_journal').update({ betalingsstatus:'betalt' }).in('id', ids);
+    if (error) { msg('adminOkonomiMelding','Kunne ikke lagre betalt-status: ' + error.message); return; }
+    journals().forEach(j => { if (String(j.fakturanr||'').trim() === nr) j.betalingsstatus = 'betalt'; });
+    window.vetFakturaer = vetFakturaer = window.byggVetFakturaerFraJournal();
+    msg('adminOkonomiMelding','Faktura er satt som betalt.');
+    try { window.tegnAdminOkonomiOversikt(); } catch(e) {}
+  };
+
+  window.lagVetKreditnotaFraOversiktFaktura = function(fakturanr){
+    const nr = String(fakturanr || '').trim();
+    const js = journals().filter(j => String(j.fakturanr || '').trim() === nr);
+    if (!js.length) { msg('adminOkonomiMelding','Fant ikke fakturaen på journal.'); return; }
+    apneFakturaHtml('KREDITNOTA', 'K-' + nr, js, { kopi:false });
+  };
+
+  window.lagVetPurringFraOversiktFaktura = function(fakturanr){
+    const nr = String(fakturanr || '').trim();
+    const js = journals().filter(j => String(j.fakturanr || '').trim() === nr);
+    if (!js.length) { msg('adminOkonomiMelding','Fant ikke fakturaen på journal.'); return; }
+    apneFakturaHtml('PURRING', nr, js, { kopi:false });
+  };
+})();

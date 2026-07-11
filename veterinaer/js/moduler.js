@@ -285,19 +285,15 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 window.addEventListener("load", () => {
+  // Ryddet: ingen forsinkede modul-popup/re-hide-kall ved innlogging.
   skjulModulerVedOppstart();
-
-  // Etter innlogging rekker auth.js vanligvis å sette erAdmin.
-  // Vi prøver et par ganger, men viser bare modulvalg hvis Supabase sier at kunden ikke er konfigurert.
-  setTimeout(sjekkForstegangsModulvalg, 900);
-  setTimeout(sjekkForstegangsModulvalg, 2200);
 });
 
 if (typeof supabaseClient !== "undefined" && supabaseClient.auth) {
   supabaseClient.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_IN") {
       harVistForstegangsvalgDenneSesjonen = false;
-      setTimeout(sjekkForstegangsModulvalg, 1000);
+      // Ryddet: ikke vis modulsiden automatisk under innlogging.
     }
 
     if (event === "SIGNED_OUT") {

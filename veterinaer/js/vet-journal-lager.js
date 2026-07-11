@@ -250,8 +250,7 @@ function vetJournalBilvareStartEnGang() {
   }
 }
 
-setTimeout(vetJournalBilvareStartEnGang, 1000);
-window.addEventListener("load", () => setTimeout(vetJournalBilvareStartEnGang, 300), { once: true });
+setTimeout(vetJournalBilvareStartEnGang, 300);
 document.addEventListener("click", function(ev) {
   const t = ev.target;
   if (t && (t.id === "journalBilValg" || t.id === "journalSide" || t.closest?.("#journalSide"))) {
@@ -412,12 +411,14 @@ document.addEventListener("click", function(ev) {
   function byggBehandlingPanel(eier, d) {
     const journaler = journalForDyr(d.id);
     const linjer = journaler.length ? journaler.map(j => {
+      window.__vetJournalRadCache = window.__vetJournalRadCache || Object.create(null);
+      window.__vetJournalRadCache[String(j.id || "")] = j;
       const tekst = String(j.notat || j.medisin_kladd || "").replace(/\s+/g, " ").trim();
       const kortTekst = tekst.length > 120 ? tekst.slice(0, 120) + "..." : tekst;
       const sum = Number(j.belop_eks_mva || 0);
       const sumTekst = sum > 0 && typeof formaterKr === "function" ? `${formaterKr(sum)} kr` : "";
       return `
-        <button type="button" class="vet-behandling-linje" onclick="vetApneEksisterendeBehandling('${esc(j.id)}')" title="Klikk for å åpne behandlingen">
+        <button type="button" class="vet-behandling-linje" onclick="vetApneEksisterendeBehandling('${esc(j.id)}', event)" title="Klikk for å åpne behandlingen">
           <span><strong>${esc(datoNo(j.dato))}</strong></span>
           <span>${esc(j.type || "Behandling")}</span>
           <span>${esc(kortTekst || "Ingen notattekst")}</span>

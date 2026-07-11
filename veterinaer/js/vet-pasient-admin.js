@@ -109,18 +109,48 @@ function oppdaterVetMenySynlighet() {
   oppdaterVetToppInfo();
   vetSkjulGamleHurtigknapper();
 
-  const admin = erKlinikkAdmin();
-  const adminKnapp = document.getElementById("vetAdminKnapp");
+  const admin = (typeof erKlinikkAdmin === "function") ? erKlinikkAdmin() : false;
+  const sysadm = (typeof vetErSystemAdmin !== "undefined" && vetErSystemAdmin === true) || window.vetErSystemAdmin === true;
 
-  if (adminKnapp) adminKnapp.style.display = admin ? "inline-block" : "none";
+  const sysBtn = document.getElementById("vetSysadmKnapp");
+  if (sysBtn) {
+    sysBtn.textContent = "SYSADM";
+    sysBtn.style.display = sysadm ? "inline-block" : "none";
+    sysBtn.classList.toggle("skjult", !sysadm);
+    sysBtn.disabled = !sysadm;
+  }
 
-  ["vetArbeidMeny","vetAdminMeny"].forEach(id => {
+  const admBtn = document.getElementById("vetOppsettKnapp");
+  if (admBtn) {
+    admBtn.textContent = "ADM";
+    admBtn.style.display = admin ? "inline-block" : "none";
+    admBtn.classList.toggle("skjult", !admin);
+    admBtn.disabled = !admin;
+  }
+
+  const visSomVet = document.getElementById("vetVisSomVeterinaerKnapp");
+  if (visSomVet) {
+    visSomVet.style.display = admin ? "inline-block" : "none";
+    visSomVet.classList.toggle("skjult", !admin);
+  }
+
+  document.querySelectorAll(".vet-admin-nav,.vet-faktura-nav").forEach(el => {
+    el.style.display = admin ? "inline-block" : "none";
+    el.classList.toggle("skjult", !admin);
+  });
+  document.querySelectorAll(".vet-systemadmin-nav").forEach(el => {
+    el.style.display = sysadm ? "inline-block" : "none";
+    el.classList.toggle("skjult", !sysadm);
+  });
+
+  ["vetArbeidMeny","vetAdminMeny","vetOppsettMeny","vetSysadmMeny"].forEach(id => {
     const el = document.getElementById(id);
-    if (el) {
+    if (el && !el.dataset.vetOpen) {
       el.classList.add("skjult");
       el.style.display = "none";
     }
   });
+  try { if (typeof window.vetRyddDuplikatSysadmAdminKnapper === "function") window.vetRyddDuplikatSysadmAdminKnapper(); } catch(e) {}
 }
 
 function vetKobleFinaleKnapper() {
@@ -737,7 +767,7 @@ async function vetLastOppDyrBilde(dyrId) {
 
   const ext = String((fil.name || "dyr.jpg").split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
   const filnavn = vetTryggFilnavn(fil.name || `dyr.${ext}`);
-  const sti = `dyr/${dyrId}/${Date.now()}_${filnavn}`;
+  const sti = window.VetSecureMedia ? VetSecureMedia.makePrivatePath("dyr", dyrId, filnavn) : `dyr/${dyrId}/${Date.now()}_${filnavn}`;
 
   const { error: uploadError } = await supabaseClient.storage
     .from(VET_BILDE_BUCKET)
@@ -752,17 +782,15 @@ async function vetLastOppDyrBilde(dyrId) {
     return null;
   }
 
-  const { data } = supabaseClient.storage
-    .from(VET_BILDE_BUCKET)
-    .getPublicUrl(sti);
-
-  const url = data?.publicUrl || null;
+  const url = window.VetSecureMedia ? await VetSecureMedia.signedUrl(VET_BILDE_BUCKET, sti) : null;
   if (!url) return null;
 
   const { error: updateError } = await supabaseClient
     .from("vet_dyr")
-    .update({ bilde_url: url })
+    .update({ bilde_url: url, bilde_path: sti, storage_bucket: VET_BILDE_BUCKET })
     .eq("id", dyrId);
+
+  if (window.vetLagreAudit) vetLagreAudit("IMAGE_UPLOAD", { table_name:"vet_dyr", row_pk:String(dyrId), storage_bucket:VET_BILDE_BUCKET, storage_path:sti });
 
   if (updateError) {
     vetMelding("dyrMelding", "Dyr lagret, men bilde-url kunne ikke lagres: " + updateError.message);
@@ -1244,12 +1272,14 @@ window.brukValgtDyrFraDyreeier = brukValgtDyrFraDyreeier;
   }, true);
 
   const start = () => {
+    const eierSide = document.getElementById("eierSide");
+    if (!eierSide || eierSide.classList.contains("skjult") || eierSide.style.display === "none") return;
     sørgForDyrBildeUI();
     try { window.tegnDyreeiere(); } catch(e) { console.warn(e); }
     try { window.fyllDyreeierDyrValg(vetTekst("dyreeierId")); } catch(e) { console.warn(e); }
   };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 100), {once:true});
-  else setTimeout(start, 100);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, {once:true});
+  else start();
 })();
 /* ===== SLUTT ENDELIG FIX ===== */
 
@@ -1501,12 +1531,14 @@ window.brukValgtDyrFraDyreeier = brukValgtDyrFraDyreeier;
   }, true);
 
   const start = () => {
+    const eierSide = document.getElementById('eierSide');
+    if (!eierSide || eierSide.classList.contains('skjult') || eierSide.style.display === 'none') return;
     try { window.tegnDyreeiere(); } catch(e) { console.warn(e); }
     try { window.vetStackSafeTegnDyrHosEier(vetTekst('dyreeierId')); } catch(e) { console.warn(e); }
     sørgForDyrBildeUI();
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(start, 350), { once:true });
-  else setTimeout(start, 350);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once:true });
+  else start();
 })();
 /* ===== SLUTT STACKSAFE FIX ===== */
 
@@ -1703,7 +1735,7 @@ async function endreKlinikkBrukerRolle(brukerId) {
 
               <div>
                 <label for="bruker_epost_${id}" style="margin-top:0;">E-post</label>
-                <input id="bruker_epost_${id}" type="email" value="${epost}" style="margin:0;">
+                <input id="bruker_epost_${id}" type="email" value="${epost}" data-gammel-epost="${epost}" style="margin:0;">
               </div>
 
               <div>
@@ -1728,7 +1760,7 @@ async function endreKlinikkBrukerRolle(brukerId) {
           `;
         }).join("")}
       </div>
-      <p class="lite">Merk: Endring av e-post her endrer koblingen i klinikktabellen. Innlogging/passord styres av Supabase Auth.</p>
+      <p class="lite">Merk: Endring av e-post lagres via Edge Function og oppdaterer også Supabase Auth når auth-brukeren finnes/kobles.</p>
     `;
   };
 
@@ -1741,7 +1773,9 @@ async function endreKlinikkBrukerRolle(brukerId) {
     }
 
     const navn = String(document.getElementById("bruker_navn_" + brukerId)?.value || "").trim();
-    const epost = String(document.getElementById("bruker_epost_" + brukerId)?.value || "").trim().toLowerCase();
+    const epostEl = document.getElementById("bruker_epost_" + brukerId);
+    const epost = String(epostEl?.value || "").trim().toLowerCase();
+    const gammel_epost = String(epostEl?.dataset?.gammelEpost || "").trim().toLowerCase();
     const rolle = String(document.getElementById("bruker_rolle_" + brukerId)?.value || "veterinaer").trim();
     const aktiv = String(document.getElementById("bruker_aktiv_" + brukerId)?.value || "true") === "true";
 
@@ -1750,19 +1784,29 @@ async function endreKlinikkBrukerRolle(brukerId) {
       return;
     }
 
-    const { error } = await supabaseClient
-      .from("vet_klinikk_brukere")
-      .update({ navn: navn || null, epost, rolle, aktiv })
-      .eq("id", brukerId);
+    try {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (!token) throw new Error("Du er ikke innlogget.");
 
-    if (error) {
-      vetMelding("klinikkBrukerMelding", "Feil ved lagring av bruker: " + error.message);
-      return;
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/endre-vet-bruker`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify({ bruker_id: brukerId, navn, epost, gammel_epost, rolle, aktiv })
+      });
+      const svar = await res.json().catch(() => ({}));
+      if (!res.ok || svar.error) throw new Error(svar.error || "Kunne ikke lagre bruker via Edge Function.");
+
+      let melding = "Bruker oppdatert.";
+      if (svar.auth_epost_endret) melding = "Bruker oppdatert. E-post er også endret i Supabase Auth.";
+      if (svar.auth_koblet && !svar.auth_epost_endret) melding = "Bruker oppdatert. Auth-bruker ble koblet.";
+      if (svar.auth_advarsel) melding = "Bruker oppdatert. " + svar.auth_advarsel;
+      vetMelding("klinikkBrukerMelding", melding);
+      if (typeof lastKlinikkBrukere === "function") await lastKlinikkBrukere();
+      if (typeof lastVetKlinikkBrukereAlle === "function") await lastVetKlinikkBrukereAlle();
+    } catch (error) {
+      vetMelding("klinikkBrukerMelding", "Feil ved lagring av bruker: " + String(error?.message || error));
     }
-
-    vetMelding("klinikkBrukerMelding", "Bruker oppdatert.");
-    if (typeof lastKlinikkBrukere === "function") await lastKlinikkBrukere();
-    if (typeof lastVetKlinikkBrukereAlle === "function") await lastVetKlinikkBrukereAlle();
   };
 })();
 
@@ -1933,6 +1977,7 @@ async function endreKlinikkBrukerRolle(brukerId) {
     window.lastDyr = lastDyr = async function () {
       await originalLastDyr();
       vetDyr = unikeDyr(vetDyr);
+      window.vetDyr = vetDyr;
       if (typeof tegnDyr === 'function') tegnDyr();
       const aktivDyreeierId = txt('dyreeierId');
       if (aktivDyreeierId && typeof fyllDyreeierDyrValg === 'function') fyllDyreeierDyrValg(aktivDyreeierId);
@@ -1998,6 +2043,7 @@ async function endreKlinikkBrukerRolle(brukerId) {
     if (!liste) return;
     const unike = unikeDyr(vetDyr || []);
     vetDyr = unike;
+    window.vetDyr = vetDyr;
 
     if (!unike.length) {
       liste.innerHTML = '<p class="lite">Ingen dyr registrert ennå.</p>';
@@ -2083,6 +2129,7 @@ async function endreKlinikkBrukerRolle(brukerId) {
 
       if (typeof lastDyr === 'function') await lastDyr();
       vetDyr = unikeDyr(vetDyr);
+      window.vetDyr = vetDyr;
 
       setv('dyrId', lagretDyrId || '');
       setv('dyrEierValg', eierId);
@@ -2473,9 +2520,295 @@ window.vetFyllDyrSkjemaForRedigering = vetFyllDyrSkjemaForRedigering;
     }
   }, true);
 
-  document.addEventListener('DOMContentLoaded', () => setTimeout(lastVetLagerLogg, 1500));
-  window.addEventListener('load', () => setTimeout(lastVetLagerLogg, 1700));
+  // Ryddet: lagerlogg lastes når siden faktisk åpnes, ikke automatisk etter innlogging.
 })();
 /* ===== SLUTT LAGERLOGG FINAL FIX ===== */
 
 
+
+/* ===== FIX: LAGRE KLINIKKBRUKER + AUTH-EPOST VIA EDGE FUNCTION 2026-07-07 =====
+   Vanlig nettleser/anon key kan ikke endre andre brukere i Supabase Auth.
+   Derfor kalles edge function endre-vet-bruker, som bruker service role på serveren.
+   Hvis edge function ikke er deployet, får admin en tydelig beskjed. */
+(function () {
+  window.lagreEndretKlinikkBruker = async function (brukerId) {
+    if (typeof vetMelding === "function") vetMelding("klinikkBrukerMelding", "");
+
+    if (typeof erKlinikkAdmin === "function" && !erKlinikkAdmin()) {
+      if (typeof vetMelding === "function") vetMelding("klinikkBrukerMelding", "Kun admin kan redigere brukere.");
+      return;
+    }
+
+    const navn = String(document.getElementById("bruker_navn_" + brukerId)?.value || "").trim();
+    const epostEl = document.getElementById("bruker_epost_" + brukerId);
+    const epost = String(epostEl?.value || "").trim().toLowerCase();
+    const gammel_epost = String(epostEl?.dataset?.gammelEpost || "").trim().toLowerCase();
+    const rolle = String(document.getElementById("bruker_rolle_" + brukerId)?.value || "veterinaer").trim();
+    const aktiv = String(document.getElementById("bruker_aktiv_" + brukerId)?.value || "true") === "true";
+
+    if (!epost) {
+      if (typeof vetMelding === "function") vetMelding("klinikkBrukerMelding", "E-post kan ikke være tom.");
+      return;
+    }
+
+    try {
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (!token) throw new Error("Du er ikke innlogget.");
+
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/endre-vet-bruker`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({ bruker_id: brukerId, navn, epost, gammel_epost, rolle, aktiv })
+      });
+
+      const svar = await res.json().catch(() => ({}));
+      if (!res.ok || svar.error) {
+        throw new Error(svar.error || "Kunne ikke lagre bruker via edge function endre-vet-bruker.");
+      }
+
+      let melding = "Bruker oppdatert.";
+      if (svar.auth_epost_endret) melding = "Bruker oppdatert. E-post er også endret i Supabase Auth.";
+      if (svar.auth_advarsel) melding = "Bruker oppdatert. " + svar.auth_advarsel;
+
+      if (typeof vetMelding === "function") vetMelding("klinikkBrukerMelding", melding);
+      if (typeof lastKlinikkBrukere === "function") await lastKlinikkBrukere();
+      if (typeof lastVetKlinikkBrukereAlle === "function") await lastVetKlinikkBrukereAlle();
+    } catch (error) {
+      const tekst = String(error?.message || error || "Ukjent feil");
+      if (typeof vetMelding === "function") vetMelding("klinikkBrukerMelding", "Feil ved lagring av bruker: " + tekst);
+    }
+  };
+})();
+
+/* === ROLLE-SIKRING 2026-07-07 ===
+   Klinikkadmin kan lage/redigere lokale adminer, men ikke gi systemadmin. */
+(function () {
+  function erSys() { try { return window.vetErSystemAdmin === true || vetErSystemAdmin === true; } catch(e) { return false; } }
+  const originalLagreEndret = window.lagreEndretKlinikkBruker;
+  window.lagreEndretKlinikkBruker = async function lagreEndretKlinikkBrukerRolleSikret(brukerId) {
+    const rolleEl = document.getElementById("bruker_rolle_" + brukerId);
+    if (rolleEl && !erSys() && String(rolleEl.value || "").toLowerCase() === "systemadmin") {
+      rolleEl.value = "admin";
+      vetMelding("klinikkBrukerMelding", "Klinikkadmin kan ikke gi systemadmin. Rollen er satt til lokal klinikkadmin.");
+    }
+    if (typeof originalLagreEndret === "function") return originalLagreEndret(brukerId);
+  };
+})();
+
+
+/* ===== FIX: EPOST AUTH EDGE FUNCTION FINAL 2026-07-08 ===== */
+(function () {
+  async function hentToken() {
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) throw new Error("Du er ikke innlogget.");
+    return token;
+  }
+  window.lagreEndretKlinikkBrukerAuth = async function (brukerId) {
+    const navn = String(document.getElementById("bruker_navn_" + brukerId)?.value || "").trim();
+    const epostEl = document.getElementById("bruker_epost_" + brukerId);
+    const epost = String(epostEl?.value || "").trim().toLowerCase();
+    const gammel_epost = String(epostEl?.dataset?.gammelEpost || "").trim().toLowerCase();
+    const rolle = String(document.getElementById("bruker_rolle_" + brukerId)?.value || "veterinaer").trim();
+    const aktiv = String(document.getElementById("bruker_aktiv_" + brukerId)?.value || "true") === "true";
+    if (!epost) { vetMelding("klinikkBrukerMelding", "E-post kan ikke være tom."); return; }
+    const token = await hentToken();
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/endre-vet-bruker`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: JSON.stringify({ bruker_id: brukerId, navn, epost, gammel_epost, rolle, aktiv })
+    });
+    const svar = await res.json().catch(() => ({}));
+    if (!res.ok || svar.error) throw new Error(svar.error || "Kunne ikke lagre bruker via endre-vet-bruker.");
+    let melding = "Bruker oppdatert.";
+    if (svar.auth_epost_endret) melding = "Bruker oppdatert. E-post er også endret i Supabase Auth.";
+    if (svar.auth_advarsel) melding = "Bruker oppdatert. " + svar.auth_advarsel;
+    vetMelding("klinikkBrukerMelding", melding);
+    if (typeof lastKlinikkBrukere === "function") await lastKlinikkBrukere();
+    if (typeof lastVetKlinikkBrukereAlle === "function") await lastVetKlinikkBrukereAlle();
+  };
+})();
+
+/* ===== DYRELISTE MED BILDE OG APNE-BILDE-KNAPP 2026-07-11 ===== */
+(function () {
+  const VERSION = '20260711-dyrebilde-knapp-1';
+  window.VET_DYRELISTE_BILDE_VERSION = VERSION;
+
+  function esc(v) {
+    return String(v ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
+  async function hentBildeUrl(dyr) {
+    const bucket = String(dyr?.storage_bucket || 'vet-bilder');
+    const path = String(dyr?.bilde_path || '').replace(/^\/+/, '');
+
+    if (path && window.VetSecureMedia?.signedUrl) {
+      try {
+        const signed = await window.VetSecureMedia.signedUrl(bucket, path);
+        if (signed) return signed;
+      } catch (e) {
+        console.warn('Kunne ikke signere dyrebilde', dyr?.id, e);
+      }
+    }
+
+    const gammelUrl = String(dyr?.bilde_url || '').trim();
+    if (gammelUrl && window.VetSecureMedia?.parseStorageUrl && window.VetSecureMedia?.signedUrl) {
+      try {
+        const parsed = window.VetSecureMedia.parseStorageUrl(gammelUrl);
+        if (parsed?.path) {
+          const signed = await window.VetSecureMedia.signedUrl(parsed.bucket || bucket, parsed.path);
+          if (signed) return signed;
+        }
+      } catch (e) {
+        console.warn('Kunne ikke fornye dyrebilde-URL', dyr?.id, e);
+      }
+    }
+
+    return gammelUrl;
+  }
+
+  function sikreModal() {
+    let modal = document.getElementById('vetDyrBildeModal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'vetDyrBildeModal';
+    modal.className = 'vet-dyr-bilde-modal';
+    modal.hidden = true;
+    modal.innerHTML = `
+      <div class="vet-dyr-bilde-modal-bakgrunn" data-vet-lukk-bilde></div>
+      <div class="vet-dyr-bilde-modal-innhold" role="dialog" aria-modal="true" aria-labelledby="vetDyrBildeTittel">
+        <div class="vet-dyr-bilde-modal-topp">
+          <strong id="vetDyrBildeTittel">Dyrebilde</strong>
+          <button type="button" class="secondary" data-vet-lukk-bilde>Lukk</button>
+        </div>
+        <img id="vetDyrBildeStor" alt="Dyrebilde i full størrelse">
+      </div>`;
+    document.body.appendChild(modal);
+
+    modal.querySelectorAll('[data-vet-lukk-bilde]').forEach(el => {
+      el.addEventListener('click', () => {
+        modal.hidden = true;
+        document.body.classList.remove('vet-modal-apent');
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.hidden) {
+        modal.hidden = true;
+        document.body.classList.remove('vet-modal-apent');
+      }
+    });
+    return modal;
+  }
+
+  window.vetApneDyrBilde = async function (event, dyrId) {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+
+    const dyr = (window.vetDyr || []).find(d => String(d.id) === String(dyrId));
+    if (!dyr) return;
+
+    const url = await hentBildeUrl(dyr);
+    if (!url) {
+      if (typeof window.alert === 'function') window.alert('Dette dyret har ikke et registrert bilde.');
+      return;
+    }
+
+    const modal = sikreModal();
+    const img = modal.querySelector('#vetDyrBildeStor');
+    const title = modal.querySelector('#vetDyrBildeTittel');
+    img.src = url;
+    img.alt = dyr.navn ? `Bilde av ${dyr.navn}` : 'Dyrebilde';
+    title.textContent = dyr.navn ? `Bilde av ${dyr.navn}` : 'Dyrebilde';
+    modal.hidden = false;
+    document.body.classList.add('vet-modal-apent');
+  };
+
+  function leggTilStil() {
+    if (document.getElementById('vetDyrBildeListeStil')) return;
+    const style = document.createElement('style');
+    style.id = 'vetDyrBildeListeStil';
+    style.textContent = `
+      .vet-dyr-bilde-liste{display:flex;flex-direction:column;gap:8px}
+      .vet-dyr-bilde-rad{display:grid;grid-template-columns:64px minmax(130px,1fr) minmax(130px,1fr) minmax(150px,1.2fr) auto;gap:12px;align-items:center;width:100%;padding:9px 11px;border:1px solid #d8dde5;border-radius:8px;background:#fff;cursor:pointer;text-align:left}
+      .vet-dyr-bilde-rad:hover,.vet-dyr-bilde-rad:focus{background:#f5f8fc;border-color:#8aa7c7;outline:none}
+      .vet-dyr-thumb{width:56px;height:46px;object-fit:cover;border-radius:6px;border:1px solid #ccd3dc;background:#f1f3f5;display:block}
+      .vet-dyr-thumb-plassholder{width:56px;height:46px;border-radius:6px;border:1px solid #ccd3dc;background:#f1f3f5;display:flex;align-items:center;justify-content:center;font-size:22px}
+      .vet-dyr-rad-navn{font-weight:700}
+      .vet-dyr-apne-bilde{white-space:nowrap}
+      .vet-dyr-bilde-modal[hidden]{display:none!important}
+      .vet-dyr-bilde-modal{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:24px}
+      .vet-dyr-bilde-modal-bakgrunn{position:absolute;inset:0;background:rgba(0,0,0,.72)}
+      .vet-dyr-bilde-modal-innhold{position:relative;z-index:1;max-width:min(1000px,95vw);max-height:92vh;background:#fff;border-radius:10px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+      .vet-dyr-bilde-modal-topp{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:10px}
+      #vetDyrBildeStor{display:block;max-width:100%;max-height:78vh;object-fit:contain;margin:auto;background:#eee}
+      body.vet-modal-apent{overflow:hidden}
+      @media(max-width:760px){.vet-dyr-bilde-rad{grid-template-columns:56px minmax(0,1fr) auto}.vet-dyr-rad-art,.vet-dyr-rad-eier{grid-column:2}.vet-dyr-apne-bilde{grid-column:3;grid-row:1 / span 3}}
+    `;
+    document.head.appendChild(style);
+  }
+
+  async function oppdaterBilder(dyrListe) {
+    await Promise.all(dyrListe.map(async d => {
+      const img = document.querySelector(`[data-vet-dyr-bilde-id="${CSS.escape(String(d.id))}"]`);
+      const knapp = document.querySelector(`[data-vet-dyr-bilde-knapp-id="${CSS.escape(String(d.id))}"]`);
+      const url = await hentBildeUrl(d);
+      if (url && img) {
+        img.outerHTML = `<img class="vet-dyr-thumb" src="${esc(url)}" alt="${esc(d.navn ? `Bilde av ${d.navn}` : 'Dyrebilde')}" loading="lazy">`;
+      }
+      if (knapp) {
+        knapp.disabled = !url;
+        knapp.textContent = url ? 'Åpne bilde' : 'Ingen bilde';
+      }
+    }));
+  }
+
+  window.tegnDyr = function tegnDyrMedBildeKnapp() {
+    leggTilStil();
+    const liste = document.getElementById('dyrListe');
+    if (!liste) return;
+
+    const alle = Array.isArray(window.vetDyr) ? window.vetDyr : (typeof vetDyr !== 'undefined' && Array.isArray(vetDyr) ? vetDyr : []);
+    const unikeMap = new Map();
+    alle.forEach(d => { if (d?.id) unikeMap.set(String(d.id), d); });
+    const dyrListe = Array.from(unikeMap.values());
+    window.vetDyr = dyrListe;
+    try { vetDyr = dyrListe; } catch (_) {}
+
+    if (!dyrListe.length) {
+      liste.innerHTML = '<p class="lite">Ingen dyr registrert ennå.</p>';
+      return;
+    }
+
+    const eiere = Array.isArray(window.vetDyreeiere) ? window.vetDyreeiere : (typeof vetDyreeiere !== 'undefined' && Array.isArray(vetDyreeiere) ? vetDyreeiere : []);
+    liste.innerHTML = `<div class="vet-dyr-bilde-liste">${dyrListe.map(d => {
+      const id = String(d.id);
+      const navn = d.navn || 'Uten navn';
+      const artRase = [d.art, d.rase].filter(Boolean).join(' / ') || 'Art/rase ikke registrert';
+      const eier = d.vet_dyreeiere?.navn || eiere.find(e => String(e.id) === String(d.dyreeier_id))?.navn || 'Eier ikke registrert';
+      return `
+        <div class="vet-dyr-bilde-rad" role="button" tabindex="0"
+             onclick="redigerDyr('${esc(id)}')"
+             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();redigerDyr('${esc(id)}')}"
+             aria-label="Åpne ${esc(navn)}">
+          <span class="vet-dyr-thumb-plassholder" data-vet-dyr-bilde-id="${esc(id)}" aria-hidden="true">📷</span>
+          <span class="vet-dyr-rad-navn">${esc(navn)}</span>
+          <span class="vet-dyr-rad-art">${esc(artRase)}</span>
+          <span class="vet-dyr-rad-eier">Eier: ${esc(eier)}</span>
+          <button type="button" class="secondary vet-dyr-apne-bilde" data-vet-dyr-bilde-knapp-id="${esc(id)}"
+                  onclick="vetApneDyrBilde(event,'${esc(id)}')">Åpne bilde</button>
+        </div>`;
+    }).join('')}</div>`;
+
+    void oppdaterBilder(dyrListe);
+  };
+})();

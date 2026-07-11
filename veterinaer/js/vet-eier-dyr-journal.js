@@ -1,5 +1,18 @@
 /* Dyreeiere, dyr/pasienter og grunnjournal
    Utskilt fra vet-app.js 2026-06-11. Lastes i samme rekkefølge som originalfilen. */
+// Global HTML escaping helper used by older rendering functions in this file.
+// Must be available before dyreeier/pasient/journal lists are rendered.
+function esc(verdi) {
+  return String(verdi ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+window.esc = window.esc || esc;
+
+
 
 async function lagreKlinikk() {
   vetMelding("klinikkMelding", "");
@@ -110,10 +123,11 @@ function redigerKlinikk(id) {
 
 async function lastDyreeiere() {
   let query = supabaseClient.from("vet_dyreeiere").select("*").order("navn", { ascending: true });
-  query = filtrerKlinikkQuery(query);
+  query = (typeof filtrerPasientKlinikkQuery === "function" ? filtrerPasientKlinikkQuery(query) : filtrerKlinikkQuery(query));
   const { data, error } = await query;
   if (error) { vetMelding("dyreeierMelding", "Feil ved henting av dyreeiere: " + error.message); return; }
   vetDyreeiere = data || [];
+  window.vetDyreeiere = vetDyreeiere;
   tegnDyreeiere();
   fyllDyreeierValg();
   fyllDyreeierVelgForDyr();
@@ -182,7 +196,10 @@ async function lagreDyreeier() {
 function tegnDyreeiere() {
   const liste = document.getElementById("dyreeierListe");
   if (!liste) return;
-  liste.innerHTML = vetDyreeiere.map(e => `<div class="listekort"><strong>${e.navn || ""}</strong><br><span class="lite">${e.telefon || ""} ${e.epost || ""}</span><br><button type="button" class="secondary" onclick="redigerDyreeier('${e.id}')">Rediger</button></div>`).join("") || '<p class="lite">Ingen dyreeiere registrert ennå.</p>';
+  liste.innerHTML = vetDyreeiere.map(e => {
+    const id = esc(e.id || "");
+    return `<div class="listekort"><strong>${esc(e.navn || "")}</strong><br><span class="lite">${esc(e.telefon || "")} ${esc(e.epost || "")}</span><br><button type="button" class="secondary" onclick="redigerDyreeier('${id}')">Rediger</button></div>`;
+  }).join("") || '<p class="lite">Ingen dyreeiere registrert ennå.</p>';
 }
 
 function redigerDyreeier(id) {
@@ -200,7 +217,7 @@ function fyllDyreeierValg(valgtId = "") {
   const aktivId = valgtId || valg.value || vetTekst("dyrEierValg");
 
   valg.innerHTML = '<option value="">Velg eier</option>' + vetDyreeiere
-    .map(e => `<option value="${e.id}">${e.navn || ""}</option>`)
+    .map(e => `<option value="${esc(e.id)}">${esc(e.navn || "")}</option>`)
     .join("");
 
   if (aktivId) valg.value = aktivId;
@@ -212,7 +229,7 @@ function fyllDyreeierVelgForDyr() {
 
   const aktivId = vetTekst("dyreeierId");
   valg.innerHTML = '<option value="">Velg dyreeier</option>' + vetDyreeiere
-    .map(e => `<option value="${e.id}">${e.navn || ""}</option>`)
+    .map(e => `<option value="${esc(e.id)}">${esc(e.navn || "")}</option>`)
     .join("");
 
   if (aktivId) valg.value = aktivId;
@@ -304,10 +321,11 @@ function fyllDyrSideDyrForEier(valgtDyrId = "") {
 
 async function lastDyr() {
   let query = supabaseClient.from("vet_dyr").select("*, vet_dyreeiere(navn)").order("navn", { ascending: true });
-  query = filtrerKlinikkQuery(query);
+  query = (typeof filtrerPasientKlinikkQuery === "function" ? filtrerPasientKlinikkQuery(query) : filtrerKlinikkQuery(query));
   const { data, error } = await query;
   if (error) { vetMelding("dyrMelding", "Feil ved henting av dyr: " + error.message); return; }
   vetDyr = data || [];
+  window.vetDyr = vetDyr;
   tegnDyr();
   fyllDyrValg();
   const aktivDyreeierId = vetTekst("dyreeierId");
@@ -338,7 +356,10 @@ async function lagreDyr() {
 function tegnDyr() {
   const liste = document.getElementById("dyrListe");
   if (!liste) return;
-  liste.innerHTML = vetDyr.map(d => `<div class="listekort"><strong>${d.navn || ""}</strong> (${d.art || "ukjent art"})<br><span class="lite">Eier: ${d.vet_dyreeiere?.navn || ""}${d.idmerking ? " | ID: " + d.idmerking : ""}</span><br><button type="button" class="secondary" onclick="redigerDyr('${d.id}')">Rediger</button></div>`).join("") || '<p class="lite">Ingen dyr registrert ennå.</p>';
+  liste.innerHTML = vetDyr.map(d => {
+    const id = esc(d.id || "");
+    return `<div class="listekort"><strong>${esc(d.navn || "")}</strong> (${esc(d.art || "ukjent art")})<br><span class="lite">Eier: ${esc(d.vet_dyreeiere?.navn || "")}${d.idmerking ? " | ID: " + esc(d.idmerking) : ""}</span><br><button type="button" class="secondary" onclick="redigerDyr('${id}')">Rediger</button></div>`;
+  }).join("") || '<p class="lite">Ingen dyr registrert ennå.</p>';
 }
 
 function redigerDyr(id) {
@@ -410,10 +431,11 @@ function fyllDyrValg() {
 
 async function lastJournal() {
   let query = supabaseClient.from("vet_journal").select("*, vet_dyr(navn, vet_dyreeiere(navn)), vet_journal_bilder(*), vet_journal_varer(*)").order("dato", { ascending: false });
-  query = filtrerKlinikkQuery(query);
+  query = (typeof filtrerPasientKlinikkQuery === "function" ? filtrerPasientKlinikkQuery(query) : filtrerKlinikkQuery(query));
   const { data, error } = await query;
   if (error) { vetMelding("journalMelding", "Feil ved henting av journal: " + error.message); return; }
-  vetJournal = data || [];
+  vetJournal = data || []; // inkluderer arkiverte journaler; UI skiller aktive og arkiv
+  window.vetJournal = vetJournal;
   tegnJournal();
 }
 
@@ -464,6 +486,7 @@ async function lagreJournal() {
   oppdaterJournalSum();
   vetMelding("journalMelding", (bilderOk && varerOk) ? "Journal lagret." : "Journal lagret, men ett eller flere vedlegg/varer feilet.");
   await lastJournal();
+  return data?.id || true;
 }
 
 function tegnJournal() {
@@ -474,20 +497,21 @@ function tegnJournal() {
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("\'", "&#39;");
 
   liste.innerHTML = vetJournal.map(j => {
     const sum = Number(j.belop_eks_mva || 0);
     const prislinje = sum > 0 ? `<p><strong>Pris:</strong> ${formaterKr(sum)} kr eks. mva<br><span class="lite">Fastpris: ${formaterKr(j.fastpris)} | Time: ${formaterKr(j.timepris)} x ${j.timer || 0} | Km: ${j.km || 0} x ${formaterKr(j.km_pris)}</span></p>` : "";
     const bilder = (j.vet_journal_bilder || []).map(b => `
-      <div style="display:inline-block; margin:6px 8px 6px 0; vertical-align:top; max-width:150px;">
-        <a href="${b.bilde_url || "#"}" target="_blank">
-          <img src="${b.bilde_url || ""}" alt="${esc(b.bildetekst || b.filnavn || "Journalbilde")}" style="width:140px; height:100px; object-fit:cover; border-radius:0; border:1px solid #ddd;">
+      <div class="journal-bilde-kort">
+        <a href="${vetSafeUrl(b.bilde_url) || "#"}" target="_blank">
+          <img class="journal-bilde-thumb" src="${vetSafeUrl(b.bilde_url) || ""}" alt="${esc(b.bildetekst || b.filnavn || "Journalbilde")}">
         </a>
         <div class="lite">${esc(b.bildetekst || b.filnavn || "")}</div>
       </div>
     `).join("");
-    const bildeblokk = bilder ? `<p><strong>Bilder:</strong></p><div>${bilder}</div>` : "";
+    const bildeblokk = bilder ? `<p><strong>Bilder:</strong></p><div class="journal-bilde-grid">${bilder}</div>` : "";
     const varer = (j.vet_journal_varer || []).map(v => {
       const vareSum = Number(v.sum_eks_mva || (Number(v.antall || 0) * Number(v.pris || 0)));
       return `<li>${esc(v.varenavn || "")} - ${formaterKr(v.antall)} x ${formaterKr(v.pris)} kr = ${formaterKr(vareSum)} kr</li>`;

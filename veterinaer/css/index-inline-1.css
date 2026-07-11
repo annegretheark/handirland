@@ -1,0 +1,3 @@
+#vetJournalAuditPanel textarea{font-family:inherit;border-radius:10px;border:1px solid #334155;padding:8px;background:#0f172a;color:#e5e7eb;}
+#vetJournalAuditPanel table{font-size:.92rem;}
+@media(max-width:760px){#vetJournalAuditPanel{margin-left:-6px;margin-right:-6px;}#vetJournalAuditPanel table{font-size:.84rem;}#vetJournalAuditPanel th,#vetJournalAuditPanel td{padding:5px!important;}}

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; upgrade-insecure-requests">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Brukerveiledning - Veterinaer</title>
+  <link rel="stylesheet" href="css/brukerveiledning-inline-0.css">
+<script src="js/vet-audit-structured.js?v=20260709audit2"></script>
+<script src="js/vet-csp-events.js?v=20260709csp1"></script>
+</head>
+<body>
+<header>
+  <button class="print" data-vet-onclick="window.print()">Skriv ut / lag PDF</button>
+  <h1>Brukerveiledning - Veterinaermodulen</h1>
+  <p class="muted">Rett i Lomma - praktisk veiledning for klinikk, ansatte og veterinærer.</p>
+</header>
+<main>
+  <section class="kort toc">
+    <h2>Innhold</h2>
+    <div class="grid">
+      <div><a href="#innlogging">1. Innlogging</a><a href="#roller">2. Roller</a><a href="#daglig">3. Daglig arbeidsflyt</a><a href="#pasienter">4. Dyreeiere og dyr</a></div>
+      <div><a href="#journal">5. Journal og behandling</a><a href="#varer">6. Medisiner, varer og bil-lager</a><a href="#faktura">7. Faktura og økonomi</a><a href="#admin">8. Admin/oppsett</a></div>
+      <div><a href="#backup">9. Backup og import</a><a href="#hjelp">10. Hjelpefunksjon</a><a href="#feil">11. Feilsøking</a><a href="#sikkerhet">12. Sikker bruk</a></div>
+    </div>
+  </section>
+
+  <section id="innlogging">
+    <h2>1. Innlogging</h2>
+    <div class="kort">
+      <ol class="steg">
+        <li>Åpne <code>veterinaer-login.html</code>.</li>
+        <li>Skriv inn e-post og passord.</li>
+        <li>Trykk <strong>Logg inn</strong>.</li>
+        <li>Ved glemt passord: skriv e-post først, trykk <strong>Glemt passord</strong>, og følg lenken på e-post.</li>
+      </ol>
+      <p class="mini">E-posten må finnes både i Supabase Authentication og i appens brukertabell for veterinær.</p>
+    </div>
+  </section>
+
+  <section id="roller">
+    <h2>2. Roller</h2>
+    <table><thead><tr><th>Rolle</th><th>Typisk tilgang</th></tr></thead><tbody>
+      <tr><td>Veterinær / bruker</td><td>Journal, pasienter, egen bil/lager og daglige registreringer.</td></tr>
+      <tr><td>Klinikkadmin</td><td>Klinikkoppsett, brukere, prisliste, lager, økonomi og backup.</td></tr>
+      <tr><td>Systemadmin</td><td>Overordnet oppsett, kjeder/klinikker og systemfunksjoner.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section id="daglig">
+    <h2>3. Daglig arbeidsflyt</h2>
+    <div class="kort">
+      <ol class="steg">
+        <li>Velg <strong>Pasienter</strong> for å finne eller opprette dyreeier og dyr.</li>
+        <li>Trykk <strong>Ny behandling</strong> på dyret.</li>
+        <li>Fyll ut journalnotat, behandling, medisin/varer og eventuell kjøring.</li>
+        <li>Trykk <strong>Lagre journal</strong>.</li>
+        <li>Gå til <strong>Fakturaoversikt</strong> for å fakturere journaler ved behov.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="pasienter">
+    <h2>4. Dyreeiere og dyr</h2>
+    <div class="grid">
+      <div class="kort"><h3>Opprette dyreeier</h3><ol><li>Åpne <strong>Pasienter</strong>.</li><li>Fyll inn navn, telefon og eventuelt e-post/adresse.</li><li>Lagre.</li></ol></div>
+      <div class="kort"><h3>Opprette dyr</h3><ol><li>Velg dyreeier.</li><li>Fyll inn dyrets navn, art, rase, kjønn og fødselsdato.</li><li>Lagre dyr.</li></ol></div>
+      <div class="kort"><h3>Finne pasient</h3><p>Bruk pasientlisten. Klikk på dyr eller <strong>Ny behandling</strong> for å gå direkte til journal.</p></div>
+    </div>
+  </section>
+
+  <section id="journal">
+    <h2>5. Journal og behandling</h2>
+    <div class="kort">
+      <ul>
+        <li><strong>Journalnotat:</strong> klinisk vurdering, funn og plan.</li>
+        <li><strong>Behandling:</strong> velg behandling/pris fra prislisten, eller skriv manuelt.</li>
+        <li><strong>Kjøring:</strong> registrer kilometer dersom besøket skal faktureres/refunderes.</li>
+        <li><strong>Medisin/reseptkladd:</strong> kan skrives manuelt eller dikteres med tale.</li>
+        <li><strong>Varer fra bil:</strong> velg fra bil-lageret slik at lager beholdes riktig.</li>
+      </ul>
+      <p class="warn">Husk å lagre journalen før du går videre til faktura.</p>
+    </div>
+  </section>
+
+  <section id="varer">
+    <h2>6. Medisiner, varer og bil-lager</h2>
+    <div class="grid">
+      <div class="kort"><h3>Min bil</h3><p>Veterinær kan fylle bil fra godkjente varer og bruke varer i journal. Varer på bil skal trekkes når de brukes.</p></div>
+      <div class="kort"><h3>Hovedlager</h3><p>Admin kan registrere medisiner/varer, justere hovedlager og legge varer på bil.</p></div>
+      <div class="kort"><h3>Bestillingsliste</h3><p>Brukes når veterinær trenger varer på bilen. Admin kan godkjenne og legge varer på bil.</p></div>
+    </div>
+  </section>
+
+  <section id="faktura">
+    <h2>7. Faktura og økonomi</h2>
+    <div class="kort">
+      <ol class="steg">
+        <li>Åpne <strong>Fakturaoversikt</strong>.</li>
+        <li>Kontroller åpne journaler/fakturagrunnlag.</li>
+        <li>Åpne faktura, hent grunnlag og skriv ut faktura med logo.</li>
+        <li>Ved feil kan admin lage kreditnota der funksjonen er aktivert.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="admin">
+    <h2>8. Admin/oppsett</h2>
+    <table><thead><tr><th>Område</th><th>Brukes til</th></tr></thead><tbody>
+      <tr><td>Klinikk og brukere</td><td>Opprette/redigere klinikk, underklinikker, ansatte og roller.</td></tr>
+      <tr><td>Prisliste</td><td>Behandlinger, priser, fastpris/timepris og standardvalg.</td></tr>
+      <tr><td>Bil og lager</td><td>Hovedlager, biler, flytting til bil og bestillingsliste.</td></tr>
+      <tr><td>Rett i Lomma fakturaprofil</td><td>Avsender, kontonummer, MVA og fakturatekster.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section id="backup">
+    <h2>9. Backup og import</h2>
+    <div class="kort">
+      <p>Admin kan starte backup til Supabase, se backup-historikk og gjenopprette valgt backup. Import kan brukes for behandlingspriser og varer.</p>
+      <p class="warn">Ta backup før store importer eller større endringer.</p>
+    </div>
+  </section>
+
+  <section id="hjelp">
+    <h2>10. Hjelpefunksjon i appen</h2>
+    <div class="kort">
+      <p>Det ligger en <strong>Hjelp</strong>-knapp nede til høyre i appen. Den viser hjelp for siden du står på, for eksempel Journal, Pasienter, Lager eller Faktura.</p>
+      <p>Du kan også åpne hele brukerveiledningen fra hjelpeboksen.</p>
+    </div>
+  </section>
+
+  <section id="feil">
+    <h2>11. Feilsøking</h2>
+    <table><thead><tr><th>Problem</th><th>Sjekk dette</th></tr></thead><tbody>
+      <tr><td>Kommer ikke inn</td><td>Sjekk e-post/passord, Supabase Auth-bruker og at brukeren er aktiv i veterinærmodulen.</td></tr>
+      <tr><td>Ser ikke Admin-knappen</td><td>Brukeren må ha adminrolle på klinikken.</td></tr>
+      <tr><td>Finner ikke pasient</td><td>Sjekk at dyret er koblet til riktig dyreeier og klinikk.</td></tr>
+      <tr><td>Varer vises ikke i journal</td><td>Sjekk at aktiv bil er valgt og at varen ligger på bilen.</td></tr>
+      <tr><td>Faktura mangler grunnlag</td><td>Sjekk at journalen er lagret og ikke allerede fakturert.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section id="sikkerhet">
+    <h2>12. Sikker bruk</h2>
+    <ul>
+      <li>Logg alltid ut på delt PC/nettbrett.</li>
+      <li>Ikke del passord.</li>
+      <li>Ta backup før import, rydding eller store endringer.</li>
+      <li>Sjekk rolle og klinikk hvis bruker ser feil data.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

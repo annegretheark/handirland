@@ -2,268 +2,16 @@
 <html lang="no">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; upgrade-insecure-requests">
   <title>Veterinær - Rett i Lomma</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <style>
-    body { font-family: Arial, sans-serif; background:#151819; color:#f3f4f6; margin:0; padding:20px; }
-    .kort { background:#171a1b; max-width:980px; margin:0 auto 18px auto; padding:18px; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.22); border:1px solid #2b3135; }
-    h1,h2,h3 { margin-top:0; color:#f8fafc; }
-    label { display:block; margin-top:10px; font-weight:bold; color:#f3f4f6; }
-    input,select,textarea { width:100%; box-sizing:border-box; padding:10px; margin-top:4px; border:1px solid #4b5563; border-radius:8px; background:#f8fafc; color:#111827; }
-    textarea { min-height:90px; }
-    button { padding:11px 14px; margin:6px 4px 6px 0; border:0; border-radius:8px; background:#1f6feb; color:white; cursor:pointer; font-size:15px; }
-    button.secondary { background:#555; }
-    button.danger { background:#b42318; }
-    .rad { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
-    .skjult { display:none; }
-    .melding { margin-top:10px; color:#fca5a5; font-weight:bold; }
-    .listekort { border:1px solid #374151; padding:10px; border-radius:8px; margin-top:8px; background:#22272a; color:#f3f4f6; }
-    .lite { color:#cbd5e1; font-size:13px; }
-    .vet-admin-nav, .vet-systemadmin-nav { display:none; }
-    .vet-toppkort h1 { margin-bottom:4px; }
-    .vet-rollelinje { margin-top:0; font-weight:bold; }
-    .vet-meny { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; align-items:flex-start; }
-    .vet-undermeny { width:100%; margin-top:4px; padding:10px; border:1px solid #374151; border-radius:10px; background:#22272a; }
-    .vet-undermeny button { background:#555; }
-    .vet-faktura-nav, .vet-oppsett-nav, .vet-admin-toggle { display:none; }
-    .minbil-varelinje { display:grid; grid-template-columns:minmax(220px,1fr) 120px; gap:10px; align-items:end; padding:8px 0; border-bottom:1px solid #374151; }
-    .minbil-varelinje input { margin-top:0; }
-    .vare-regneark-wrap { overflow-x:auto; border:1px solid #374151; border-radius:10px; background:#171a1b; margin-top:8px; }
-    .vare-regneark { width:100%; border-collapse:collapse; min-width:620px; font-size:14px; }
-    .vare-regneark th, .vare-regneark td { border-bottom:1px solid #374151; padding:7px 8px; text-align:left; vertical-align:middle; }
-    .vare-regneark th { background:#22272a; color:#f8fafc; position:sticky; top:0; z-index:1; }
-    .vare-regneark tr:last-child td { border-bottom:0; }
-    .vare-regneark input { margin:0; padding:6px 8px; border-radius:6px; max-width:95px; }
-    .vare-regneark .tall { text-align:right; white-space:nowrap; }
-    .lager-varsel { background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; border-radius:10px; padding:10px; margin:10px 0; font-weight:bold; }
-    .lager-ok { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; border-radius:10px; padding:10px; margin:10px 0; font-weight:bold; }
-    .lager-faner { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 14px 0; }
-    .lager-faner button { margin:0; }
+  <link rel="stylesheet" href="css/index-inline-0.css">
 
-    /* Lager: bare én knapperekke inne i lagerkortet, ikke dobbelt sett med faner */
-    #lagerSide > .lager-faner { display:none !important; }
-
-
-    .okonomi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-top:12px; }
-    .okonomi-boks { background:#22272a; border:1px solid #374151; color:#f3f4f6; border-radius:10px; padding:12px; }
-    .okonomi-boks strong { display:block; font-size:18px; margin-top:4px; }
-    .okonomi-tabell { width:100%; border-collapse:collapse; margin-top:12px; font-size:13px; }
-    .okonomi-tabell th,.okonomi-tabell td { border-bottom:1px solid #374151; padding:6px; text-align:left; vertical-align:top; }
-    .okonomi-tabell th { background:#22272a; color:#f8fafc; }
-    .okonomi-advarsel { color:#b42318; font-weight:bold; }
-
-    .vare-regneark td, .okonomi-tabell td { color:#f3f4f6; }
-    .vare-regneark th, .okonomi-tabell th { color:#f8fafc; }
-    .listekort strong, .listekort span, .listekort p, .listekort div { color:#f3f4f6; }
-    hr { border:0; border-top:1px solid #374151; margin:18px 0; }
-
-
-    /* Kompakt lager-/billiste: ikke store hvite antallfelt under hver vare */
-    #minBilFyllListe .vet-linje-liste,
-    #fyllBilFlerListe .vet-linje-liste,
-    #fyllBilFyllListe .vet-linje-liste {
-      display:grid;
-      gap:2px;
-      margin-top:6px;
-    }
-    #minBilFyllListe .vet-linje-kort,
-    #fyllBilFlerListe .vet-linje-kort,
-    #fyllBilFyllListe .vet-linje-kort {
-      display:grid !important;
-      grid-template-columns:28px minmax(220px,1.7fr) minmax(130px,.8fr) 96px !important;
-      gap:8px;
-      align-items:center;
-      border:1px solid #374151;
-      border-radius:6px;
-      background:#1f2427;
-      padding:4px 8px !important;
-      margin:0 !important;
-      line-height:1.1;
-      min-height:30px;
-    }
-    #minBilFyllListe input[type="checkbox"],
-    #fyllBilFlerListe input[type="checkbox"],
-    #fyllBilFyllListe input[type="checkbox"] {
-      width:auto !important;
-      margin:0 !important;
-      padding:0 !important;
-    }
-    #minBilFyllListe input[type="number"],
-    #fyllBilFlerListe input[type="number"],
-    #fyllBilFyllListe input[type="number"] {
-      width:86px !important;
-      min-width:86px !important;
-      padding:4px 6px !important;
-      margin:0 !important;
-      border-radius:5px !important;
-      font-size:13px !important;
-    }
-    #minBilFyllListe .lite,
-    #fyllBilFlerListe .lite,
-    #fyllBilFyllListe .lite {
-      font-size:13px !important;
-      line-height:1.1 !important;
-      white-space:nowrap;
-      overflow:hidden;
-      text-overflow:ellipsis;
-    }
-
-
-    /* Kompakt pasientliste */
-    .pasientliste-tittel { margin-bottom:8px; white-space:nowrap; font-size:20px; }
-    #eierSide { padding-top:12px; }
-    #eierSide label[for="dyreeierVelgForDyr"],
-    #dyreeierVelgForDyr,
-    #eierSide .rad,
-    #eierSide label[for="dyreeierEpost"],
-    #dyreeierEpost,
-    #eierSide label[for="dyreeierAdresse"],
-    #dyreeierAdresse,
-    #eierSide h3,
-    #eierSide > p.lite,
-    #dyreeierDyrValg,
-    #dyreeierDyrInfo,
-    #lagreDyreeierKnapp,
-    #dyreeierMelding { display:none !important; }
-    #dyreeierListe { margin-top:4px; }
-    .vet-klikk-liste { display:grid !important; gap:1px !important; margin-top:4px !important; }
-    #eierSide .vet-klikk-rad,
-    #eierSide .vet-linje-kort,
-    #dyreeierListe .listekort {
-      width:100% !important;
-      box-sizing:border-box !important;
-      min-height:24px !important;
-      padding:3px 8px !important;
-      margin:0 !important;
-      line-height:1.1 !important;
-      font-size:14px !important;
-      border:1px solid rgba(255,255,255,.08) !important;
-      border-radius:0 !important;
-      background:rgba(255,255,255,.025) !important;
-      color:#f3f4f6 !important;
-      align-items:center !important;
-    }
-    #eierSide .vet-klikk-rad span,
-    #eierSide .vet-linje-kort span,
-    #dyreeierListe .listekort span {
-      font-size:14px !important;
-      line-height:1.1 !important;
-      font-weight:400 !important;
-      white-space:nowrap !important;
-      overflow:hidden !important;
-      text-overflow:ellipsis !important;
-    }
-    #eierSide .vet-klikk-rad button, #eierSide .vet-klikk-rad a {
-      padding:3px 8px !important;
-      margin:0 !important;
-      font-size:13px !important;
-      line-height:1.1 !important;
-      border-radius:4px !important;
-    }
-    .vet-dyr-mini-bilde { width:30px !important; height:24px !important; object-fit:cover !important; border-radius:4px !important; }
-    .vet-meny button[onclick="visVetSide('journalSide')"],
-    .vet-meny button[onclick="visFyllBilSide()"] { display:none !important; }
-
-
-    /* Hindrer blink av gamle/feil knapper før rolle er ferdig lastet */
-    body.vet-loading #appSide { visibility:hidden !important; }
-    .vet-bruker-nav, .vet-lagerlogg-nav, .vet-faktura-nav, .vet-admin-toggle, #vetSlettTestdataKnapp { display:none; }
-    #vetFakturaFastKnapp, #vetOversiktFastKnapp { display:none !important; }
-
-    /* Vipps på faktura og purring */
-    .vet-vipps-betaling { color:#d40000; font-weight:800; font-size:18px; margin-top:14px; }
-    .vet-vipps-betaling .lite { color:#d40000; font-weight:700; font-size:14px; }
-
-
-
-    /* Mobiltilpasning: bedre vinduer/kort, faner, skjema og tabeller på små skjermer */
-    @media (max-width: 760px) {
-      html { -webkit-text-size-adjust: 100%; }
-      body { padding:8px; font-size:15px; }
-      .kort { max-width:none; width:100%; box-sizing:border-box; margin:0 0 10px 0; padding:12px; border-radius:10px; }
-      h1 { font-size:24px; line-height:1.15; }
-      h2 { font-size:21px; line-height:1.2; }
-      h3 { font-size:18px; line-height:1.25; }
-      input, select, textarea, button { font-size:16px; min-height:44px; }
-      button { width:100%; margin:5px 0; padding:11px 12px; }
-      .vet-meny, .lager-faner { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
-      .vet-meny button, .lager-faner button { width:100%; margin:0; }
-      .vet-undermeny { grid-column:1 / -1; display:grid; grid-template-columns:1fr; gap:6px; width:auto; padding:8px; }
-      .vet-undermeny.skjult { display:none !important; }
-      .rad { grid-template-columns:1fr !important; gap:8px; }
-      .okonomi-grid { grid-template-columns:1fr !important; gap:8px; }
-      .okonomi-boks { padding:10px; }
-      .minbil-varelinje { grid-template-columns:1fr !important; gap:6px; }
-      .vare-regneark-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; }
-      .vare-regneark { min-width:560px; }
-      #minBilFyllListe .vet-linje-kort,
-      #fyllBilFlerListe .vet-linje-kort,
-      #fyllBilFyllListe .vet-linje-kort {
-        grid-template-columns:26px 1fr !important;
-        gap:6px !important;
-        padding:7px !important;
-      }
-      #minBilFyllListe input[type="number"],
-      #fyllBilFlerListe input[type="number"],
-      #fyllBilFyllListe input[type="number"] {
-        grid-column:1 / -1;
-        width:100% !important;
-        min-width:0 !important;
-      }
-      #minBilFyllListe .lite,
-      #fyllBilFlerListe .lite,
-      #fyllBilFyllListe .lite { white-space:normal !important; }
-      .pasientliste-tittel { white-space:normal; font-size:19px; }
-      #eierSide .vet-klikk-rad,
-      #eierSide .vet-linje-kort,
-      #dyreeierListe .listekort { min-height:38px !important; padding:7px 8px !important; }
-      #eierSide .vet-klikk-rad span,
-      #eierSide .vet-linje-kort span,
-      #dyreeierListe .listekort span { white-space:normal !important; }
-      .vet-dyr-mini-bilde { width:44px !important; height:38px !important; }
-
-      .okonomi-tabell,
-      .okonomi-tabell thead,
-      .okonomi-tabell tbody,
-      .okonomi-tabell tr,
-      .okonomi-tabell th,
-      .okonomi-tabell td { display:block; width:100%; box-sizing:border-box; }
-      .okonomi-tabell thead { display:none; }
-      .okonomi-tabell tr { border:1px solid #374151; border-radius:10px; background:#1f2427; margin:0 0 10px 0; padding:8px; }
-      .okonomi-tabell td { border:0; padding:5px 0; display:grid; grid-template-columns:104px 1fr; gap:8px; align-items:start; }
-      .okonomi-tabell td::before { color:#cbd5e1; font-weight:bold; }
-      .okonomi-tabell td:nth-child(1)::before { content:"Dato"; }
-      .okonomi-tabell td:nth-child(2)::before { content:"Dyreeier"; }
-      .okonomi-tabell td:nth-child(3)::before { content:"Dyr"; }
-      .okonomi-tabell td:nth-child(4)::before { content:"Type"; }
-      .okonomi-tabell td:nth-child(5)::before { content:"Status"; }
-      .okonomi-tabell td:nth-child(6)::before { content:"Beløp"; }
-      .okonomi-tabell td:nth-child(7)::before { content:"Fakturanr"; }
-      .okonomi-tabell td:nth-child(8)::before { content:"Handling"; }
-      .okonomi-tabell td button { width:100%; margin:3px 0; min-height:36px; font-size:14px; padding:8px 10px; }
-    }
-
-    @media (max-width: 430px) {
-      body { padding:6px; }
-      .kort { padding:10px; }
-      .vet-meny, .lager-faner { grid-template-columns:1fr; }
-      .okonomi-tabell td { grid-template-columns:88px 1fr; }
-      h1 { font-size:22px; }
-      h2 { font-size:20px; }
-    }
-
-  </style>
+<link rel="stylesheet" href="css/index-inline-1.css">
+  <link rel="stylesheet" href="css/vet-biometri-autoavlogging.css?v=20260710">
 </head>
-<body>
-<script>
-/* Rydder gammel direkte-lenke som sender veterinær til feil underside */
-(function () {
-  if (window.location.hash === "#behandlingSide") {
-    history.replaceState(null, document.title, window.location.pathname + window.location.search);
-  }
-})();
-localStorage.setItem("rettilommaValgtModul", "veterinar");
-</script>
+<body class="vet-loading">
+<script src="js/index-inline-0.js"></script>
 <section id="appSide">
   <div class="kort vet-toppkort">
     <h1 id="vetToppNavn">Veterinær</h1>
@@ -271,27 +19,37 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
     <p id="aktivKlinikkInfo" class="lite"></p>
     <p id="vetVisningInfo" class="lite skjult">Du viser nå systemet som vanlig veterinær.</p>
 
-    <div class="vet-meny">
-      <button id="vetOppsettKnapp" type="button" class="vet-oppsett-nav secondary">Oppsett</button>
+    <div class="vet-meny vet-mobil-meny">
+      <button id="vetSysadmKnapp" type="button" class="vet-systemadmin-nav secondary">Systemadmin</button>
+      <button id="vetOppsettKnapp" type="button" class="vet-oppsett-nav secondary">Admin</button>
 
-      <button type="button" class="vet-bruker-nav" onclick="visVetSide('eierSide')">Pasienter</button>
-<button type="button" class="vet-bruker-nav" onclick="visVetSide('lagerSide')">Bil og lager</button>
-<button id="vetSlettTestdataKnapp" type="button" class="danger" onclick="slettVetTestdata()" style="display:none;">Slett testdata</button>
-      <button type="button" class="vet-systemadmin-nav" onclick="visVetSide('backupSide')">Backup / Import</button>
+      <button type="button" class="vet-bruker-nav" data-vet-onclick="visVetSide('journalSide')">Journal</button>
+      <button type="button" class="vet-bruker-nav" data-vet-onclick="visVetSide('eierSide')">Pasienter</button>
+      <button id="vetOversiktFastKnapp" type="button" class="vet-faktura-nav secondary" data-vet-onclick="visVetSide('okonomiSide')">Fakturaoversikt</button>
+      <button id="vetSlettTestdataKnapp" type="button" class="danger" data-vet-onclick="slettVetTestdata()" data-vet-style="display:none;">Slett testdata</button>
       <button id="vetVisSomVeterinaerKnapp" type="button" class="secondary vet-admin-toggle">Vis som vanlig veterinær</button>
-      <button type="button" class="danger" onclick="loggUtVeterinaer()">Logg ut</button>
+      <button type="button" class="danger" data-vet-onclick="loggUtVeterinaer()">Logg ut</button>
+
+      <div id="vetSysadmMeny" class="vet-undermeny skjult">
+        <button type="button" data-vet-side="klinikkSide" data-vet-onclick="visVetSide('klinikkSide')">Oppsett: kjeder, klinikker og brukere</button>
+        <button type="button" data-vet-side="backupSide" data-vet-onclick="visVetSide('backupSide')">Backup / gjenopprett</button>
+        <button type="button" data-vet-side="rettilommaProfilSide" data-vet-onclick="visVetSide('rettilommaProfilSide')">Rett i Lomma fakturaprofil</button>
+      </div>
 
       <div id="vetOppsettMeny" class="vet-undermeny skjult">
-        <button type="button" onclick="visVetSide('klinikkSide')">Klinikk og brukere</button>
-        <button type="button" onclick="visVetSide('lagerSide')">Hovedlager og biler</button>
-        <button type="button" onclick="visVetSide('prisSide')">Prisliste</button>
+        <button type="button" data-vet-side="okonomiSide" data-vet-onclick="visVetSide('okonomiSide')">Fakturaoversikt</button>
+        <button type="button" data-vet-side="lagerSide" data-vet-onclick="visVetSide('lagerSide')">Bil og lager</button>
+        <button type="button" data-vet-side="backupSide" data-vet-onclick="visVetSide('backupSide')">Backup / gjenopprett</button>
+        <button type="button" data-vet-side="klinikkSide" data-vet-onclick="visVetSide('klinikkSide')">Klinikkadmin: klinikk og brukere</button>
+        <button type="button" data-vet-side="prisSide" data-vet-onclick="visVetSide('prisSide')">Prisliste</button>
+        <button type="button" data-vet-side="vetJournalApningsloggSide" data-vet-onclick="visVetSide('vetJournalApningsloggSide')">Journal-åpningslogg</button>
       </div>
     </div>
 
     <p class="lite">Første versjon: journal, behandling og pasienthistorikk. Resept er ikke med ennå.</p>
   </div>
 
-  <section id="klinikkSide" class="kort">
+  <section id="klinikkSide" class="kort skjult">
     <h2>Klinikk</h2>
     <p class="lite">Alle veterinærer hører til en klinikk. Klinikken kan senere kobles til et konsern, f.eks. EMET.</p>
     <input id="klinikkId" type="hidden">
@@ -329,7 +87,7 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
         </div>
       </div>
 
-      <img id="klinikkLogoPreview" alt="Klinikklogo" class="skjult" style="max-height:120px; margin-top:10px; border:1px solid #ddd; border-radius:8px; padding:6px;">
+      <img id="klinikkLogoPreview" alt="Klinikklogo" class="skjult" data-vet-style="max-height:120px; margin-top:10px; border:1px solid #ddd; border-radius:8px; padding:6px;">
     </div>
 
     
@@ -460,9 +218,9 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
 
   <section id="lagerSide" class="kort skjult">
     <div class="lager-faner">
-      <button type="button" class="secondary" onclick="visLagerFane('minBilOmrade')">Min bil</button>
-      <button type="button" class="secondary vet-admin-nav" onclick="visLagerFane('adminLagerOmrade')">Hovedlager</button>
-      <button type="button" class="secondary" onclick="visLagerFane('bestillingOmrade')">Bestillingsliste</button>
+      <button type="button" class="secondary" data-vet-onclick="visLagerFane('minBilOmrade')">Min bil</button>
+      <button type="button" class="secondary vet-admin-nav" data-vet-onclick="visLagerFane('adminLagerOmrade')">Hovedlager</button>
+      <button type="button" class="secondary" data-vet-onclick="visLagerFane('bestillingOmrade')">Bestillingsliste</button>
 </div>
     <div id="lagerVarselTopp"></div>
 
@@ -481,7 +239,7 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
       </div>
 
       <h3>Velg varer fra hovedlager</h3>
-      <div id="minBilFyllListe" style="margin-top:10px;"></div>
+      <div id="minBilFyllListe" data-vet-style="margin-top:10px;"></div>
       <button id="fyllMinBilFlereKnapp" type="button" class="secondary">Legg valgte varer på bilen</button>
 
       <h3>Innhold i bilen</h3>
@@ -542,7 +300,7 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
       <div class="rad">
         <div><label for="fyllBilValg">Bil</label><select id="fyllBilValg"><option value="">Velg bil</option></select></div>
       </div>
-      <div id="fyllBilFlerListe" style="margin-top:10px;"></div>
+      <div id="fyllBilFlerListe" data-vet-style="margin-top:10px;"></div>
       <button id="flyttTilBilKnapp" type="button">Legg valgte varer på bil</button>
       <div id="billagerMelding" class="melding"></div>
       <div id="billagerListe"></div>
@@ -553,7 +311,7 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
       <div id="lagerLoggListe"></div>
     </div>
 
-    <div id="bestillingOmrade" style="display:none;">
+    <div id="bestillingOmrade" data-vet-style="display:none;">
       <h2>Bestillingsliste</h2>
       <p class="lite">Varsler når hovedlager er tomt eller under minimum. Bruk listen som påminnelse til innkjøp.</p>
       <div id="bestillingVarsel"></div>
@@ -563,6 +321,10 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
   </section>
 <section id="journalSide" class="kort skjult">
     <h2>Journal / behandling</h2>
+    <h3>Tidligere journaler</h3>
+    <div id="journalListe"></div>
+    <hr>
+    <h3>Ny journal / behandling</h3>
 
     <div class="rad">
       <div>
@@ -591,7 +353,7 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
         <label for="journalBehandlingAntall">Antall / timer</label>
         <input id="journalBehandlingAntall" type="number" step="0.25" min="0" value="1">
       </div>
-      <div style="align-self:end;">
+      <div data-vet-style="align-self:end;">
         <button id="leggTilJournalBehandlingKnapp" type="button" class="secondary">Legg til behandling</button>
       </div>
     </div>
@@ -604,22 +366,22 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
       <div><label for="journalTimer">Antall timer</label><input id="journalTimer" type="number" step="0.25" min="0" placeholder="0"></div>
       <div><label for="journalKm">Kjøring km</label><input id="journalKm" type="number" step="1" min="0" placeholder="0"></div>
       <div><label for="journalKmPris">Pris per km</label><input id="journalKmPris" type="number" step="0.01" min="0" placeholder="0"></div>
-      <div style="align-self:end;">
+      <div data-vet-style="align-self:end;">
         <button id="leggTilJournalKjoringKnapp" type="button" class="secondary">Legg til kjøring</button>
       </div>
     </div>
     <div id="journalKjoringListe" class="lite">Ingen kjøring lagt til.</div>
     <p class="lite">Sum eks. mva: <strong id="journalSumVisning">0,00</strong></p>
     <label for="journalNotat">Journalnotat</label>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
-      <button type="button" class="secondary" onclick="startTale('journalNotat')">Snakk inn journalnotat</button>
-      <button type="button" class="secondary" onclick="stoppTale()">Stopp tale</button>
+    <div data-vet-style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+      <button type="button" class="secondary" data-vet-onclick="startTale('journalNotat')">Snakk inn journalnotat</button>
+      <button type="button" class="secondary" data-vet-onclick="stoppTale()">Stopp tale</button>
     </div>
     <textarea id="journalNotat" placeholder="Skriv eller snakk inn journalnotat."></textarea>
     <label for="journalMedisin">Medisin / reseptkladd</label>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
-      <button type="button" class="secondary" onclick="startTale('journalMedisin')">Snakk inn medisin/reseptkladd</button>
-      <button type="button" class="secondary" onclick="stoppTale()">Stopp tale</button>
+    <div data-vet-style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+      <button type="button" class="secondary" data-vet-onclick="startTale('journalMedisin')">Snakk inn medisin/reseptkladd</button>
+      <button type="button" class="secondary" data-vet-onclick="stoppTale()">Stopp tale</button>
     </div>
     <textarea id="journalMedisin" placeholder="Skriv eller snakk inn medisin / reseptkladd. Ikke e-resept."></textarea>
 
@@ -633,7 +395,7 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
     <div id="journalBilVareListe" class="listekort">Velg bil først.</div>
     <button id="leggTilJournalVarerFraBilListeKnapp" type="button" class="secondary">Legg inn valgte varer fra bil</button>
 
-    <div style="display:none;">
+    <div data-vet-style="display:none;">
       <select id="journalBilVareValg"><option value="">Velg bil først</option></select>
       <input id="journalBilVareAntall" type="number" step="1" min="1" value="1">
       <button id="leggTilJournalVareFraBilKnapp" type="button" class="secondary">Legg til fra bil-lager</button>
@@ -657,10 +419,10 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
     <label for="journalBildeTekst">Bildetekst</label>
     <input id="journalBildeTekst" placeholder="F.eks. sår høyre bakbein før behandling">
     <p id="journalBildeInfo" class="lite">Ingen bilder valgt.</p>
+    <div id="journalBildePreview" class="journal-bilde-preview-grid"></div>
 
     <button id="lagreJournalKnapp" type="button">Lagre journal</button>
     <div id="journalMelding" class="melding"></div>
-    <div id="journalListe"></div>
   </section>
 
 
@@ -700,37 +462,126 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
     <div id="adminMvaListe"></div>
   </section>
 
-  <section id="backupSide" class="kort skjult">
-    <h2>Backup / Restore / Import</h2>
-    <p class="lite">Kun systemadmin. Her kan du ta backup og importere behandlinger/varer.</p>
 
-    <h3>Backup</h3>
-    <p class="lite">Lokal backup lastes ned til PC. Supabase-backup lagres i privat Storage-bucket og kan også kjøres automatisk hver natt.</p>
-    <button id="vetBackupKnapp" type="button" onclick="vetLagBackup()">Last ned lokal backup</button>
-    <button id="vetBackupStorageKnapp" type="button" class="secondary" onclick="vetLagBackupTilStorage()">Ta backup nå til Supabase</button>
+  <section id="rettilommaProfilSide" class="kort skjult">
+    <h2>Rett i Lomma fakturaprofil</h2>
+    <p class="lite">Global Systemadmin-innstilling. Denne profilen brukes som avsender på veterinærfakturaer fra Rett i Lomma, uavhengig av hvilken veterinær eller klinikk som har utført jobben.</p>
+
+    <h3>Selskapsinformasjon</h3>
+    <div class="rad">
+      <div><label for="rettilomma_firmanavn">Firmanavn</label><input id="rettilomma_firmanavn" placeholder="Rett i Lomma AS"></div>
+      <div><label for="rettilomma_orgnr">Org.nr.</label><input id="rettilomma_orgnr" placeholder="999 999 999"></div>
+      <div><label for="rettilomma_mva_nr">MVA-nr.</label><input id="rettilomma_mva_nr" placeholder="999 999 999 MVA"></div>
+    </div>
+    <div class="rad">
+      <div><label for="rettilomma_adresse">Adresse</label><input id="rettilomma_adresse"></div>
+      <div><label for="rettilomma_poststed">Postnummer/sted</label><input id="rettilomma_poststed"></div>
+    </div>
+    <div class="rad">
+      <div><label for="rettilomma_telefon">Telefon</label><input id="rettilomma_telefon"></div>
+      <div><label for="rettilomma_epost">E-post</label><input id="rettilomma_epost" type="email"></div>
+      <div><label for="rettilomma_nettside">Nettside</label><input id="rettilomma_nettside" placeholder="www.rettilomma.no"></div>
+    </div>
+
+    <h3>Logo</h3>
+    <div class="rad">
+      <div><label for="rettilomma_logo_fil">Last opp fakturalogo</label><input id="rettilomma_logo_fil" type="file" accept="image/*"></div>
+      <div><label for="rettilomma_logo_url">Logo-URL</label><input id="rettilomma_logo_url" placeholder="Limes inn eller fylles automatisk ved opplasting"></div>
+    </div>
+    <img id="rettilommaLogoPreview" alt="Rett i Lomma-logo" class="skjult" data-vet-style="max-height:120px; margin-top:10px; border:1px solid #374151; border-radius:8px; padding:6px; background:white;">
+
+    <h3>Brevhode og bunntekst</h3>
+    <label for="rettilomma_brevhode_tekst">Brevhode</label>
+    <textarea id="rettilomma_brevhode_tekst" placeholder="Rett i Lomma AS\nAdresse\nTelefon / e-post"></textarea>
+    <label for="rettilomma_brevfot_tekst">Bunntekst</label>
+    <textarea id="rettilomma_brevfot_tekst" placeholder="Bankkonto, Vipps, betalingsbetingelser og fast tekst"></textarea>
+
+    <h3>Betaling</h3>
+    <div class="rad">
+      <div><label for="rettilomma_bankkonto">Bankkonto</label><input id="rettilomma_bankkonto"></div>
+      <div><label for="rettilomma_iban">IBAN</label><input id="rettilomma_iban"></div>
+      <div><label for="rettilomma_bic">BIC/SWIFT</label><input id="rettilomma_bic"></div>
+    </div>
+    <div class="rad">
+      <div><label for="rettilomma_vipps_nr">Vipps nr</label><input id="rettilomma_vipps_nr" inputmode="numeric"></div>
+      <div><label for="rettilomma_vipps_til">Vipps til</label><input id="rettilomma_vipps_til" placeholder="Rett i Lomma"></div>
+      <div><label for="rettilomma_betalingsfrist_dager">Betalingsfrist dager</label><input id="rettilomma_betalingsfrist_dager" type="number" min="0" step="1" value="14"></div>
+    </div>
+
+    <button type="button" data-vet-onclick="vetLagreRettilommaFakturaprofil()">Lagre Rett i Lomma-profil</button>
+    <button type="button" class="secondary" data-vet-onclick="vetLastRettilommaFakturaprofil()">Last inn på nytt</button>
+    <div id="rettilommaProfilMelding" class="melding"></div>
+
+    <h3>Forhåndsvisning</h3>
+    <div id="rettilommaFakturaPreview" data-vet-style="margin-top:10px;"></div>
+  </section>
+
+  <section id="vetJournalApningsloggSide" class="kort skjult">
+    <h2>Journal-åpningslogg</h2>
+    <p class="lite">Her kan admin se hvem som har åpnet journaler, med dato og klokkeslett. Loggpostene kan ikke endres eller slettes. Kun feltet “åpnet ved en feil” kan fylles ut.</p>
+    <div id="vetJournalAuditGuiRoot"></div>
+  </section>
+
+  <section id="backupSide" class="kort skjult">
+    <h2>Backup / gjenopprett</h2>
+    <p class="lite">Systemadmin kan ta backup av alle klinikker, kjedeadmin kan ta backup av hele kjeden, og klinikkadmin kan ta backup av egen klinikk. Når Systemadmin tar alle-klinikker-backup, lagres det også klinikk-kopier slik at hver klinikkadmin ser sin egen backup i GUI. Backup lagres i Supabase Storage-bucketen vet-backups.</p>
+
+    <h3>Ta backup</h3>
+    <p class="lite">Backup kjøres via Edge Function og lagres kun i Supabase Storage. Den lastes ikke ned lokalt.</p>
+    <div class="rad" data-vet-style="align-items:end; gap:12px; flex-wrap:wrap;">
+      <div>
+        <label for="vetBackupScope">Omfang</label>
+        <select id="vetBackupScope">
+          <option value="clinic">Min / valgt klinikk</option>
+          <option value="chain">Hele kjeden (kun kjedeadmin/Systemadmin)</option>
+          <option value="all">Alle klinikker (kun Systemadmin)</option>
+        </select>
+      </div>
+      <button id="vetBackupKnapp" type="button" data-vet-onclick="vetLagBackup()">Start backup til Supabase</button>
+    </div>
+    <p id="vetBackupRolleInfo" class="lite"></p>
+    <div id="vetBackupProgressWrap" class="skjult" data-vet-style="margin:10px 0; max-width:520px;">
+      <div data-vet-style="height:12px; background:#e5e7eb; border-radius:999px; overflow:hidden;">
+        <div id="vetBackupProgressBar" data-vet-style="height:12px; width:0%; background:#1f6feb;"></div>
+      </div>
+      <p id="vetBackupProgressText" class="lite">Klar</p>
+    </div>
     <p id="vetSisteBackupInfo" class="lite"></p>
 
-    <h3>Restore</h3>
-    <label for="vetRestoreFil">Velg backupfil (.json)</label>
-    <input id="vetRestoreFil" type="file" accept=".json,application/json">
-    <button id="vetRestoreKnapp" type="button" class="secondary" onclick="return vetRestoreBackupDirekte(event)">Les inn backup</button>
+    <h3>Backuphistorikk i Supabase</h3>
+    <p class="lite">Backupene hentes fra Supabase Storage. Admin skal ikke velge lokal fil.</p>
+    <button id="vetBackupOppdaterHistorikkKnapp" type="button" class="secondary" data-vet-onclick="vetLastBackupHistorikkFraSupabase()">Oppdater backup-liste</button>
+    <div id="vetBackupHistorikk" class="lite">Laster backup-liste fra Supabase ...</div>
+
+    <h3>Gjenopprett backup</h3>
+    <p class="lite">Velg en backup fra listen over. Lokal filopplasting er fjernet for vanlig drift.</p>
+    <div id="vetRestoreValgtInfo" class="lite">Ingen backup valgt.</div>
+    <div id="vetRestoreKlinikkWrap" class="skjult" data-vet-style="margin:10px 0; max-width:520px;">
+      <label for="vetRestoreKlinikkId">Klinikk som skal gjenopprettes (Systemadmin)</label>
+      <select id="vetRestoreKlinikkId" data-vet-onchange="vetOppdaterRestoreKnappEtterKlinikkvalg()">
+        <option value="">Hele valgt backup</option>
+      </select>
+      <p class="lite">Velg klinikken som skal gjenopprettes. Systemadmin kan velge én klinikk fra alle-klinikker-backup. Da gjenopprettes bare denne klinikken med brukere, rettigheter, pasienter, journaler og lager.</p>
+    </div>
+    <button id="vetRestoreKnapp" type="button" class="secondary" data-vet-onclick="return vetRestoreValgtBackup(event)" disabled>Gjenopprett valgt backup</button>
     <h3>Importer behandlingspriser</h3>
     <p class="lite">CSV-kolonner: navn,type,pris,beskrivelse</p>
     <label for="vetImportPriserFil">Velg CSV-fil med behandlingspriser</label>
     <input id="vetImportPriserFil" type="file" accept=".csv,text/csv">
-    <button id="vetImportPriserKnapp" type="button" class="secondary" onclick="vetImporterPriserCsv()">Importer behandlingspriser</button>
+    <button id="vetImportPriserKnapp" type="button" class="secondary" data-vet-onclick="vetImporterPriserCsv()">Importer behandlingspriser</button>
 
     <h3>Importer medisiner/varer til lager</h3>
     <p class="lite">CSV-kolonner: navn,kategori,enhet,utsalgspris,minimum_antall,hovedlager_antall</p>
     <label for="vetImportVarerFil">Velg CSV-fil med medisiner/varer</label>
     <input id="vetImportVarerFil" type="file" accept=".csv,text/csv">
-    <button id="vetImportVarerKnapp" type="button" class="secondary" onclick="vetImporterVarerCsv()">Importer medisiner/varer</button>
+    <button id="vetImportVarerKnapp" type="button" class="secondary" data-vet-onclick="vetImporterVarerCsv()">Importer medisiner/varer</button>
     <div id="backupMelding" class="melding"></div>
   </section>
 
   <section id="fakturaSide" class="kort skjult">
     <h2>Faktura veterinær</h2>
-    <p class="lite">Velg dyreeier og lag faktura fra journaler, behandlinger, kjøring og varer/medisiner. Logo hentes fra klinikkoppsettet.</p>
+    <p class="lite">Velg dyreeier og lag faktura fra journaler, behandlinger, kjøring og varer/medisiner. Avsender, logo, brevhode og bunntekst hentes fra Systemadmin → Rett i Lomma fakturaprofil.</p>
+    <button id="tilbakeTilFakturaoversiktKnapp" type="button" class="secondary vet-faktura-nav" data-vet-onclick="visVetSide('okonomiSide')">Tilbake til fakturaoversikt</button>
 
     <label for="fakturaDyreeierValg">Dyreeier / kunde</label>
     <select id="fakturaDyreeierValg">
@@ -766,235 +617,60 @@ localStorage.setItem("rettilommaValgtModul", "veterinar");
   </section>
 </section>
 
+<script src="js/vet-xss-utils.js?v=20260709xss1"></script>
+<script src="js/vet-audit-structured.js?v=20260709audit2"></script>
+<script src="js/vet-csp-events.js?v=20260709csp1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
-<script src="js/vet-app.js?v=20260705v4"></script>
-<script src="js/vet-klinikk-priser-bilder.js?v=20260705v4"></script>
-<script src="js/beh-prisliste.js?v=20260705v4"></script>
+<script src="js/vet-secure-media-audit.js?v=20260709mediaaudit1"></script>
+<script src="js/vet-app.js?v=20260708greknutsminivet2"></script>
+<script src="js/vet-klinikk-priser-bilder.js?v=20260707underklinikk1"></script>
+<script src="js/beh-prisliste.js?v=20260708-deletefix"></script>
 <script src="js/vet-lager-bil.js?v=20260705v4"></script>
-<script src="js/vet-eier-dyr-journal.js?v=20260705v4"></script>
-<script src="js/vet-faktura-okonomi.js?v=20260705v6"></script>
-<script src="js/vet-backup-import-admin.js?v=20260705v4"></script>
-<script src="js/vet-pasient-admin.js?v=20260705v4"></script>
-<script src="js/vet-journal-lager.js?v=20260705v4"></script>
-<script src="js/vet-admin-ekstra.js?v=20260705v4"></script>
-<script>
-async function loggUtVeterinaer() {
-  try {
-    await supabaseClient.auth.signOut();
-  } catch (e) {
-    console.error(e);
-  }
-
-  window.location.href = "veterinaer-login.html";
-}
-</script>
+<script src="js/vet-eier-dyr-journal.js?v=20260708-journal-archive&old=20260707finalcolor1"></script>
+<script src="js/vet-rettilomma-fakturaprofil.js?v=20260708rettilomma1"></script>
+<script src="js/vet-faktura-okonomi.js?v=20260708rettilomma1"></script>
+<script src="js/vet-backup-import-admin.js?v=20260707lokaladmin1"></script>
+<script src="js/vet-pasient-admin.js?v=20260707rollesikring1"></script>
+<script src="js/vet-rollemodell-v3.js?v=20260708brukere2"></script>
+<script src="js/vet-journal-lager.js?v=20260711-systematisk-bildefiks"></script>
+<script src="js/vet-admin-ekstra.js?v=20260707adminstable1"></script>
+<script src="js/index-inline-1.js"></script>
 
 
 
-<script>
-/* Tale til tekst i journalfeltene. Lagrer ingen lydfil. */
-let vetTaleRecognition = null;
-let vetAktivtTaleFelt = null;
-function startTale(feltId) {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) { alert("Talegjenkjenning støttes ikke i denne nettleseren. Bruk Chrome eller Edge."); return; }
-  if (vetTaleRecognition) { try { vetTaleRecognition.stop(); } catch(e) {} }
-  vetAktivtTaleFelt = document.getElementById(feltId);
-  if (!vetAktivtTaleFelt) return;
-  vetTaleRecognition = new SpeechRecognition();
-  vetTaleRecognition.lang = "no-NO";
-  vetTaleRecognition.continuous = true;
-  vetTaleRecognition.interimResults = false;
-  vetTaleRecognition.onresult = function(event) {
-    let tekst = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) tekst += event.results[i][0].transcript + " ";
-    const gammel = vetAktivtTaleFelt.value || "";
-    vetAktivtTaleFelt.value = gammel + (gammel && !gammel.endsWith(" ") ? " " : "") + tekst;
-    vetAktivtTaleFelt.dispatchEvent(new Event("input", { bubbles:true }));
-  };
-  vetTaleRecognition.start();
-}
-function stoppTale() { if (vetTaleRecognition) { try { vetTaleRecognition.stop(); } catch(e) {} } }
-window.startTale = startTale;
-window.stoppTale = stoppTale;
-</script>
+<script src="js/index-inline-2.js"></script>
 
 
 
-<script src="js/vet-pasient-journal-ui.js?v=20260705v4"></script>
+<script src="js/vet-pasient-journal-ui.js?v=20260711-systematisk-bildefiks"></script>
 
-<script>
-/* ENDLIG: Ny behandling fra alle pasientliste-knapper */
-(function () {
-  function getGlobal(name, fallback) {
-    try {
-      const v = Function("return (typeof " + name + " !== 'undefined' ? " + name + " : undefined)")();
-      return v === undefined ? fallback : v;
-    } catch(e) { return fallback; }
-  }
-
-  function setv(id, v) {
-    const el = document.getElementById(id);
-    if (el) el.value = v == null ? "" : v;
-  }
-
-  function finnEierIdForDyr(d) {
-    return d?.dyreeier_id || d?.eier_id || d?.kunde_id || d?.owner_id || d?.vet_dyreeiere?.id || d?.dyreeier?.id || "";
-  }
-
-  function finnDyrIdFraKnapp(btn) {
-    if (!btn) return "";
-    let id = btn.getAttribute("data-dyr-id") || "";
-    if (id) return id;
-
-    const onclick = btn.getAttribute("onclick") || "";
-    const m = onclick.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-    if (m) return m[0];
-
-    const panel = btn.closest("[id^='vetBehandlingPanel_']");
-    if (panel && panel.id) return panel.id.replace("vetBehandlingPanel_", "");
-
-    const kort = btn.closest(".vet-dyr-kort");
-    if (kort) {
-      const b = kort.querySelector("button[data-dyr-id]");
-      if (b) return b.getAttribute("data-dyr-id") || "";
-    }
-    return "";
-  }
-
-  function apneJournalForDyr(dyrId) {
-    const dyrListe = getGlobal("vetDyr", []) || [];
-    const d = dyrListe.find(x => String(x.id || "") === String(dyrId || ""));
-
-    if (!d) {
-      alert("Fant ikke dyret for ny behandling. Trykk Oppdater og prøv igjen.");
-      return false;
-    }
-
-    const eierId = finnEierIdForDyr(d);
-    if (!eierId) {
-      alert("Dyret mangler eierkobling.");
-      return false;
-    }
-
-    try { if (typeof window.vetLukkNyBehandlingInline === "function") window.vetLukkNyBehandlingInline(); } catch(e) {}
-    try { window.vetRedigerJournalId = ""; } catch(e) {}
-
-    document.querySelectorAll("#klinikkSide,#eierSide,#dyrSide,#prisSide,#lagerSide,#journalSide,#fakturaSide,#okonomiSide,#backupSide,#lagerLoggSide,#journalLoggSide,#vetJournalApningsloggSide").forEach(function(el) {
-      if (!el) return;
-      el.classList.add("skjult");
-      el.style.display = "none";
-    });
-
-    const side = document.getElementById("journalSide");
-    if (!side) {
-      alert("Fant ikke journalbildet.");
-      return false;
-    }
-    side.classList.remove("skjult");
-    side.style.display = "";
-
-    setTimeout(function () {
-      try { if (typeof fyllJournalDyreeierValg === "function") fyllJournalDyreeierValg(); } catch(e) {}
-      setv("journalDyreeierValg", eierId);
-      const eierValg = document.getElementById("journalDyreeierValg");
-      if (eierValg) {
-        try { eierValg.dispatchEvent(new Event("change", { bubbles:true })); } catch(e) {}
-      }
-
-      setTimeout(function () {
-        try { if (typeof fyllDyrValg === "function") fyllDyrValg(); } catch(e) {}
-        setv("journalDyrValg", d.id);
-        const dyrValg = document.getElementById("journalDyrValg");
-        if (dyrValg) {
-          try { dyrValg.dispatchEvent(new Event("change", { bubbles:true })); } catch(e) {}
-        }
-
-        setv("journalDato", new Date().toISOString().slice(0,10));
-        ["journalNotat","journalMedisin","journalMedisinKladd","journalBildeTekst","journalVareNavn","journalVarePris"].forEach(id => setv(id, ""));
-        ["journalFastpris","journalTimepris","journalTimer","journalKm"].forEach(id => setv(id, ""));
-
-        try { if (typeof settStandardKmPrisFraKlinikk === "function") settStandardKmPrisFraKlinikk(); } catch(e) {}
-        try { if (typeof fyllPrisValg === "function") fyllPrisValg(); } catch(e) {}
-        try { if (typeof fyllJournalBilValg === "function") fyllJournalBilValg(); } catch(e) {}
-        try { if (typeof fyllJournalBilVareValg === "function") fyllJournalBilVareValg(); } catch(e) {}
-        try { if (typeof oppdaterJournalSum === "function") oppdaterJournalSum(); } catch(e) {}
-
-        const lagre = document.getElementById("lagreJournalKnapp");
-        if (lagre) lagre.textContent = "Lagre journal";
-        const h = document.querySelector("#journalSide h2");
-        if (h) h.textContent = "Ny behandling";
-        const msg = document.getElementById("journalMelding");
-        if (msg) msg.textContent = "Ny behandling for " + (d.navn || "valgt dyr") + ".";
-        side.scrollIntoView({ behavior:"smooth", block:"start" });
-        const notat = document.getElementById("journalNotat");
-        if (notat) notat.focus();
-      }, 100);
-    }, 100);
-    return false;
-  }
-
-  window.vetApneJournalForDyr = apneJournalForDyr;
-
-  document.addEventListener("click", function (ev) {
-    const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
-    if (!btn || !btn.closest("#eierSide")) return;
-
-    const tekst = String(btn.textContent || "").trim().toLowerCase();
-    const erNyBehandling = btn.matches(".vet-nybehandling-radknapp,[data-dyr-id],.vet-nybehandling-direkte") || tekst === "ny behandling";
-    if (!erNyBehandling) return;
-
-    const dyrId = finnDyrIdFraKnapp(btn);
-    if (!dyrId) return;
-
-    ev.preventDefault();
-    ev.stopPropagation();
-    ev.stopImmediatePropagation();
-    return apneJournalForDyr(dyrId);
-  }, true);
-})();</script>
+<script src="js/index-inline-3.js"></script>
 
 
 
 
 
-<script>
-/* STABIL MENY 2026-06-15: rolig versjon uten blink og uten Velg modul. */
-(function () {
-  function tekst(id){ var el=document.getElementById(id); return String(el && el.textContent ? el.textContent : "").toLowerCase(); }
-  function epost(){ try { return String(window.vetInnloggetEpost || localStorage.getItem("rettilommaSistEpost") || "").toLowerCase(); } catch(e){ return ""; } }
-  function rolleKlar(){ var r=tekst("vetToppRolle"); return r && !r.includes("laster"); }
-  function erAdmin(){
-    var rolle=tekst("vetToppRolle"), info=tekst("aktivKlinikkInfo"), mail=epost(), globalAdmin=false;
-    try { globalAdmin=(typeof window.erKlinikkAdmin==="function" && window.erKlinikkAdmin()) || window.vetErSystemAdmin===true || String(window.vetKlinikkRolle||"").toLowerCase().includes("admin"); } catch(e){}
-    return !!(globalAdmin || mail==="greknuts@online.no" || rolle.includes("admin") || info.includes("admin") || info.includes("systemadmin"));
-  }
-  function vis(el, synlig, display){ if(!el) return; display=display||"inline-block"; el.style.display=synlig ? display : "none"; el.classList.toggle("skjult", !synlig); }
-  function settMeny(apne){ var meny=document.getElementById("vetOppsettMeny"); if(meny) vis(meny, !!apne, "block"); }
-  function stabiliser(){
-    var admin=erAdmin();
-    document.body.classList.remove("vet-loading");
-    document.querySelectorAll(".vet-bruker-nav").forEach(function(el){ vis(el,true); });
-    document.querySelectorAll(".vet-admin-nav,.vet-systemadmin-nav,.vet-faktura-nav,.vet-lagerlogg-nav,.vet-admin-toggle").forEach(function(el){ vis(el,admin); });
-    var oppsett=document.getElementById("vetOppsettKnapp");
-    if(oppsett){ vis(oppsett,admin); oppsett.disabled=false; oppsett.onclick=toggle; }
-    if(!admin) settMeny(false);
-  }
-  function toggle(ev){
-    if(ev){ ev.preventDefault(); ev.stopPropagation(); if(ev.stopImmediatePropagation) ev.stopImmediatePropagation(); }
-    if(!erAdmin()) return false;
-    var meny=document.getElementById("vetOppsettMeny"); if(!meny) return false;
-    var synlig=!(meny.classList.contains("skjult") || getComputedStyle(meny).display==="none");
-    settMeny(!synlig); return false;
-  }
-  document.addEventListener("click", function(ev){ var k=ev.target && ev.target.closest ? ev.target.closest("#vetOppsettKnapp") : null; if(k) return toggle(ev); }, true);
-  window.toggleVetOppsettMeny=toggle;
-  window.rettILommaStabiliserVetMeny=stabiliser;
-  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", function(){ setTimeout(stabiliser,50); }); else setTimeout(stabiliser,50);
-  window.addEventListener("load", function(){ setTimeout(stabiliser,100); });
-})();
-</script>
+<!-- Stabil meny fjernet: vet-app.js styrer meny/oppstart for aa unngaa blinking. -->
 
+
+
+<script src="js/index-inline-4.js"></script>
+
+
+<!-- Gammel force-admin-script fjernet: ga flere redraw/blink. -->
+
+
+<script src="js/vet-stabil-fargefix.js?v=20260707finalcolor1"></script>
+<!-- Fjernet Admin-synlighetsvakt: vet-app.js styrer menyen uten forsinkede redraw. -->
+
+
+<!-- Fjernet duplisert SYSADM/ADM-menyvakt: vet-app.js styrer menyen. -->
+
+<script src="js/vet-journal-audit.js?v=20260709audit-gui1"></script>
+<script src="js/vet-hjelp.js?v=20260709hjelp1"></script>
+<script src="js/vet-biometri-autoavlogging.js?v=20260710"></script>
+<script src="js/vet-alle-dyr-liste.js?v=20260711-all-animals-visible-v1"></script>
+  <script src="js/vet-klinikkbrukere-stabil.js?v=20260711-stabil-brukerliste1"></script>
 </body>
 </html>

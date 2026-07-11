@@ -1,0 +1,453 @@
+-- Vet streng rollemodell + full DML-audit
+-- Kjor i Supabase SQL Editor ETTER vet_security_hardening.sql.
+-- Idempotent: kan kjores flere ganger.
+
+-- 1) Normaliserte rollefunksjoner
+create or replace function public.vet_normaliser_rolle(r text)
+returns text
+language sql
+immutable
+as $$
+  select lower(regexp_replace(coalesce(r,''), '[\s_\-]+', '', 'g'));
+$$;
+
+create or replace function public.vet_current_user_email()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select lower(coalesce(auth.jwt()->>'email',''));
+$$;
+
+create or replace function public.vet_current_role()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.vet_normaliser_rolle(b.rolle)
+  from public.vet_klinikk_brukere b
+  where lower(b.epost) = public.vet_current_user_email()
+    and b.aktiv is distinct from false
+  order by case public.vet_normaliser_rolle(b.rolle)
+    when 'systemadmin' then 1
+    when 'systemadministrator' then 1
+    when 'kjedeadmin' then 2
+    when 'kjedeadministrator' then 2
+    when 'konsernadmin' then 2
+    when 'konsernadministrator' then 2
+    when 'admin' then 3
+    when 'klinikkadmin' then 3
+    when 'klinikkadministrator' then 3
+    when 'veterinaer' then 4
+    when 'veterinær' then 4
+    when 'assistent' then 5
+    else 9 end
+  limit 1;
+$$;
+
+create or replace function public.vet_is_systemadmin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.vet_current_role() in ('systemadmin','systemadministrator'), false);
+$$;
+
+create or replace function public.vet_is_kjedeadmin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.vet_current_role() in ('kjedeadmin','kjedeadministrator','konsernadmin','konsernadministrator','chainadmin'), false);
+$$;
+
+create or replace function public.vet_is_klinikk_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.vet_is_systemadmin() or public.vet_is_kjedeadmin()
+      or coalesce(public.vet_current_role() in ('admin','klinikkadmin','klinikkadm','klinikkadministrator','clinicadmin'), false);
+$$;
+
+create or replace function public.vet_is_veterinaer()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.vet_is_klinikk_admin()
+      or coalesce(public.vet_current_role() in ('veterinaer','veterinær','dyrlege'), false);
+$$;
+
+create or replace function public.vet_is_assistent()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(public.vet_current_role() in ('assistent','resepsjon','resepsjonist'), false);
+$$;
+
+create or replace function public.vet_current_klinikk_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select b.klinikk_id
+  from public.vet_klinikk_brukere b
+  where lower(b.epost) = public.vet_current_user_email()
+    and b.aktiv is distinct from false
+    and b.klinikk_id is not null
+  order by case public.vet_normaliser_rolle(b.rolle)
+    when 'systemadmin' then 1
+    when 'systemadministrator' then 1
+    when 'kjedeadmin' then 2
+    when 'kjedeadministrator' then 2
+    when 'admin' then 3
+    when 'klinikkadmin' then 3
+    else 9 end
+  limit 1;
+$$;
+
+create or replace function public.vet_user_has_active_clinic_access(k uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.vet_is_systemadmin() or exists (
+    select 1
+    from public.vet_klinikk_brukere b
+    where lower(b.epost) = public.vet_current_user_email()
+      and b.aktiv is distinct from false
+      and b.klinikk_id = k
+  );
+$$;
+
+-- 2) Skrivbar uforanderlig auditlogg for ALLE viktige endringer.
+create table if not exists public.vet_audit_logg (
+  id bigserial primary key,
+  hendelse_at timestamptz not null default now(),
+  action text not null,
+  table_schema text not null default 'public',
+  table_name text not null,
+  row_pk text null,
+  klinikk_id uuid null,
+  auth_user_id uuid null default auth.uid(),
+  bruker_epost text null default public.vet_current_user_email(),
+  bruker_rolle text null default public.vet_current_role(),
+  old_data jsonb null,
+  new_data jsonb null,
+  ip_hint text null,
+  user_agent_hint text null
+);
+
+create index if not exists vet_audit_logg_time_idx on public.vet_audit_logg(hendelse_at desc);
+create index if not exists vet_audit_logg_table_idx on public.vet_audit_logg(table_name);
+create index if not exists vet_audit_logg_klinikk_idx on public.vet_audit_logg(klinikk_id);
+create index if not exists vet_audit_logg_user_idx on public.vet_audit_logg(auth_user_id);
+
+alter table public.vet_audit_logg enable row level security;
+
+drop policy if exists vet_audit_logg_select on public.vet_audit_logg;
+create policy vet_audit_logg_select
+on public.vet_audit_logg
+for select
+to authenticated
+using (
+  public.vet_is_systemadmin()
+  or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin())
+  or auth_user_id = auth.uid()
+);
+
+drop policy if exists vet_audit_logg_insert_deny on public.vet_audit_logg;
+create policy vet_audit_logg_insert_deny
+on public.vet_audit_logg
+for insert
+to authenticated
+with check (false);
+
+drop policy if exists vet_audit_logg_update_deny on public.vet_audit_logg;
+create policy vet_audit_logg_update_deny
+on public.vet_audit_logg
+for update
+to authenticated
+using (false)
+with check (false);
+
+drop policy if exists vet_audit_logg_delete_deny on public.vet_audit_logg;
+create policy vet_audit_logg_delete_deny
+on public.vet_audit_logg
+for delete
+to authenticated
+using (false);
+
+create or replace function public.vet_extract_klinikk_id(j jsonb)
+returns uuid
+language plpgsql
+immutable
+as $$
+declare v text;
+begin
+  v := coalesce(j->>'klinikk_id', j->>'aktiv_klinikk_id');
+  if v is null or v = '' then return null; end if;
+  return v::uuid;
+exception when others then
+  return null;
+end;
+$$;
+
+create or replace function public.vet_audit_trigger()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  oldj jsonb;
+  newj jsonb;
+  pk text;
+  kid uuid;
+begin
+  oldj := case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) else null end;
+  newj := case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) else null end;
+
+  pk := coalesce(newj->>'id', oldj->>'id', newj->>'uuid', oldj->>'uuid');
+  kid := coalesce(public.vet_extract_klinikk_id(newj), public.vet_extract_klinikk_id(oldj));
+
+  insert into public.vet_audit_logg(action, table_schema, table_name, row_pk, klinikk_id, auth_user_id, bruker_epost, bruker_rolle, old_data, new_data)
+  values (tg_op, tg_table_schema, tg_table_name, pk, kid, auth.uid(), public.vet_current_user_email(), public.vet_current_role(), oldj, newj);
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+
+-- Legg audit-trigger paa alle vet_ tabeller unntatt loggtabellene selv og legacy/views.
+do $$
+declare r record;
+begin
+  for r in
+    select c.relname as table_name
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and c.relname like 'vet_%'
+      and c.relname not in ('vet_audit_logg','vet_journal_apningslogg')
+      and c.relname not like '%_legacy%'
+  loop
+    execute format('drop trigger if exists vet_audit_%I_trg on public.%I', r.table_name, r.table_name);
+    execute format('create trigger vet_audit_%I_trg after insert or update or delete on public.%I for each row execute function public.vet_audit_trigger()', r.table_name, r.table_name);
+  end loop;
+end $$;
+
+-- 3) Strengere RLS for journal-aapningslogg.
+alter table public.vet_journal_apningslogg enable row level security;
+
+drop policy if exists vet_journal_apningslogg_select on public.vet_journal_apningslogg;
+create policy vet_journal_apningslogg_select
+on public.vet_journal_apningslogg
+for select
+to authenticated
+using (
+  public.vet_is_systemadmin()
+  or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin())
+  or auth_user_id = auth.uid()
+);
+
+drop policy if exists vet_journal_apningslogg_insert on public.vet_journal_apningslogg;
+create policy vet_journal_apningslogg_insert
+on public.vet_journal_apningslogg
+for insert
+to authenticated
+with check (
+  auth_user_id = auth.uid()
+  and klinikk_id = public.vet_current_klinikk_id()
+  and (public.vet_is_veterinaer() or public.vet_is_assistent())
+);
+
+drop policy if exists vet_journal_apningslogg_update_feilnotat on public.vet_journal_apningslogg;
+create policy vet_journal_apningslogg_update_feilnotat
+on public.vet_journal_apningslogg
+for update
+to authenticated
+using (
+  public.vet_is_systemadmin()
+  or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin())
+)
+with check (
+  public.vet_is_systemadmin()
+  or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin())
+);
+
+drop policy if exists vet_journal_apningslogg_delete_deny on public.vet_journal_apningslogg;
+create policy vet_journal_apningslogg_delete_deny
+on public.vet_journal_apningslogg
+for delete
+to authenticated
+using (false);
+
+-- 4) Strengere standard-RLS for alle vet_-tabeller med klinikk_id.
+-- Prinsipp:
+--   SELECT: aktiv bruker i samme klinikk, eller systemadmin.
+--   INSERT/UPDATE: klinikkadmin eller veterinaer i samme klinikk. Assistent faar ikke skrive medisinske/klinikkdata via standardpolicy.
+--   DELETE: kun klinikkadmin/systemadmin.
+-- Eksisterende policies paa disse tabellene droppes for aa unngaa at gamle permissive policies fortsatt gir tilgang.
+do $$
+declare
+  t record;
+  p record;
+begin
+  for t in
+    select c.relname as table_name
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and c.relname like 'vet_%'
+      and c.relname not in ('vet_audit_logg','vet_journal_apningslogg','vet_klinikk_brukere','vet_system_innstillinger')
+      and exists (
+        select 1 from information_schema.columns col
+        where col.table_schema = 'public'
+          and col.table_name = c.relname
+          and col.column_name = 'klinikk_id'
+      )
+  loop
+    execute format('alter table public.%I enable row level security', t.table_name);
+
+    for p in
+      select policyname
+      from pg_policies
+      where schemaname = 'public'
+        and tablename = t.table_name
+    loop
+      execute format('drop policy if exists %I on public.%I', p.policyname, t.table_name);
+    end loop;
+
+    execute format('create policy %I on public.%I for select to authenticated using (public.vet_user_has_active_clinic_access(klinikk_id))',
+      t.table_name || '_role_select', t.table_name);
+
+    execute format('create policy %I on public.%I for insert to authenticated with check (klinikk_id = public.vet_current_klinikk_id() and (public.vet_is_klinikk_admin() or public.vet_is_veterinaer()))',
+      t.table_name || '_role_insert', t.table_name);
+
+    execute format('create policy %I on public.%I for update to authenticated using (klinikk_id = public.vet_current_klinikk_id() and (public.vet_is_klinikk_admin() or public.vet_is_veterinaer())) with check (klinikk_id = public.vet_current_klinikk_id() and (public.vet_is_klinikk_admin() or public.vet_is_veterinaer()))',
+      t.table_name || '_role_update', t.table_name);
+
+    execute format('create policy %I on public.%I for delete to authenticated using (public.vet_is_systemadmin() or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin()))',
+      t.table_name || '_role_delete', t.table_name);
+  end loop;
+end $$;
+
+-- 5) Egen streng policy for bruker/rolle-tabellen.
+do $$
+declare p record;
+begin
+  if to_regclass('public.vet_klinikk_brukere') is not null then
+    alter table public.vet_klinikk_brukere enable row level security;
+    for p in select policyname from pg_policies where schemaname='public' and tablename='vet_klinikk_brukere' loop
+      execute format('drop policy if exists %I on public.vet_klinikk_brukere', p.policyname);
+    end loop;
+
+    create policy vet_klinikk_brukere_select_strict
+    on public.vet_klinikk_brukere
+    for select
+    to authenticated
+    using (
+      public.vet_is_systemadmin()
+      or lower(epost) = public.vet_current_user_email()
+      or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin())
+    );
+
+    create policy vet_klinikk_brukere_insert_admin
+    on public.vet_klinikk_brukere
+    for insert
+    to authenticated
+    with check (
+      public.vet_is_systemadmin()
+      or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin()
+          and public.vet_normaliser_rolle(rolle) not in ('systemadmin','systemadministrator','kjedeadmin','kjedeadministrator','konsernadmin','konsernadministrator'))
+    );
+
+    create policy vet_klinikk_brukere_update_admin
+    on public.vet_klinikk_brukere
+    for update
+    to authenticated
+    using (
+      public.vet_is_systemadmin()
+      or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin()
+          and public.vet_normaliser_rolle(rolle) not in ('systemadmin','systemadministrator','kjedeadmin','kjedeadministrator','konsernadmin','konsernadministrator'))
+    )
+    with check (
+      public.vet_is_systemadmin()
+      or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin()
+          and public.vet_normaliser_rolle(rolle) not in ('systemadmin','systemadministrator','kjedeadmin','kjedeadministrator','konsernadmin','konsernadministrator'))
+    );
+
+    create policy vet_klinikk_brukere_delete_admin
+    on public.vet_klinikk_brukere
+    for delete
+    to authenticated
+    using (public.vet_is_systemadmin());
+  end if;
+end $$;
+
+-- 6) Systeminnstillinger: kun systemadmin kan skrive, klinikkadmin kan lese egen klinikk hvis tabellen har klinikk_id.
+do $$
+declare p record; has_kid boolean;
+begin
+  if to_regclass('public.vet_system_innstillinger') is not null then
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema='public' and table_name='vet_system_innstillinger' and column_name='klinikk_id'
+    ) into has_kid;
+
+    alter table public.vet_system_innstillinger enable row level security;
+    for p in select policyname from pg_policies where schemaname='public' and tablename='vet_system_innstillinger' loop
+      execute format('drop policy if exists %I on public.vet_system_innstillinger', p.policyname);
+    end loop;
+
+    if has_kid then
+      create policy vet_system_innstillinger_select_strict
+      on public.vet_system_innstillinger
+      for select
+      to authenticated
+      using (public.vet_is_systemadmin() or (klinikk_id = public.vet_current_klinikk_id() and public.vet_is_klinikk_admin()));
+    else
+      create policy vet_system_innstillinger_select_strict
+      on public.vet_system_innstillinger
+      for select
+      to authenticated
+      using (public.vet_is_systemadmin());
+    end if;
+
+    create policy vet_system_innstillinger_write_sysadmin
+    on public.vet_system_innstillinger
+    for all
+    to authenticated
+    using (public.vet_is_systemadmin())
+    with check (public.vet_is_systemadmin());
+  end if;
+end $$;
+
+-- 7) Kontrollsporring etter kjoring:
+-- select tablename, policyname, cmd, permissive from pg_policies where schemaname='public' and tablename like 'vet_%' order by tablename, policyname;
+-- select * from public.vet_audit_logg order by hendelse_at desc limit 50;

@@ -971,7 +971,7 @@
     try {
       for (const fil of filer) {
         const filnavn = tryggFilnavn(fil.name || 'journalbilde.jpg');
-        const sti = `${journalId}/${Date.now()}_${Math.random().toString(16).slice(2)}_${filnavn}`;
+        const sti = window.VetSecureMedia ? VetSecureMedia.makePrivatePath('journal', journalId, filnavn) : `${journalId}/${Date.now()}_${Math.random().toString(16).slice(2)}_${filnavn}`;
         const up = await supabaseClient.storage
           .from(typeof VET_BILDE_BUCKET !== 'undefined' ? VET_BILDE_BUCKET : 'vet-bilder')
           .upload(sti, fil, {
@@ -980,15 +980,17 @@
             contentType: fil.type || 'image/jpeg'
           });
         if (up.error) throw up.error;
-        const pub = supabaseClient.storage
-          .from(typeof VET_BILDE_BUCKET !== 'undefined' ? VET_BILDE_BUCKET : 'vet-bilder')
-          .getPublicUrl(sti);
+        const bucket = typeof VET_BILDE_BUCKET !== 'undefined' ? VET_BILDE_BUCKET : 'vet-bilder';
+        const signedUrl = window.VetSecureMedia ? await VetSecureMedia.signedUrl(bucket, sti) : null;
         rader.push({
           journal_id: journalId,
           filnavn: fil.name || filnavn,
-          bilde_url: pub?.data?.publicUrl || null,
+          bilde_url: signedUrl || null,
+          bilde_path: sti,
+          storage_bucket: bucket,
           bildetekst: tekst
         });
+        if (window.vetLagreAudit) vetLagreAudit('IMAGE_UPLOAD', { table_name:'vet_journal_bilder', row_pk:String(journalId), storage_bucket:bucket, storage_path:sti });
       }
       const ins = await supabaseClient.from('vet_journal_bilder').insert(rader).select('*');
       if (ins.error) throw ins.error;
@@ -1017,76 +1019,8 @@
 /* ===== SLUTT LEGG TIL BILDER PÅ EKSISTERENDE BEHANDLING ===== */
 
 
-/* ===== FIX 2026-06-10: RYDD TOPP OG FLYTT PASIENTLISTE OPP =====
-   Gjør startsiden roligere: færre knapper øverst og mindre toppkort.
-   Pasientlisten kommer visuelt høyere opp uten å røre journal/logikk.
-*/
-(function(){
-  function qs(sel){ return document.querySelector(sel); }
-  function qsa(sel){ return Array.from(document.querySelectorAll(sel)); }
-  function skjulKnappMedTekst(tekstListe){
-    const wanted = tekstListe.map(t => String(t).toLowerCase());
-    qsa('.vet-meny button').forEach(btn => {
-      const txt = String(btn.textContent || '').trim().toLowerCase();
-      if (wanted.includes(txt)) btn.style.display = 'none';
-    });
-  }
-  function ryddVetTopp(){
-    if (!document.body) return;
+/* RYDD TOPP deaktivert 2026-07-07: ga blinking og skjulte admin/fakturaknapper. Meny styres i vet-app.js. */
 
-    if (!document.getElementById('vetToppRyddCss')) {
-      const s = document.createElement('style');
-      s.id = 'vetToppRyddCss';
-      s.textContent = `
-        body{padding-top:8px!important;}
-        .vet-toppkort{padding:10px 12px!important;margin-bottom:8px!important;border-radius:10px!important;}
-        .vet-toppkort h1{font-size:20px!important;margin:0 0 2px 0!important;line-height:1.15!important;}
-        .vet-toppkort .vet-rollelinje{margin:0!important;font-size:12px!important;}
-        .vet-toppkort #aktivKlinikkInfo{margin:2px 0 6px 0!important;font-size:12px!important;}
-        .vet-toppkort #vetVisningInfo{display:none!important;}
-        .vet-toppkort > p.lite:last-child{display:none!important;}
-        .vet-meny{margin-top:6px!important;gap:4px!important;}
-        .vet-meny button{padding:7px 9px!important;margin:2px!important;font-size:13px!important;border-radius:7px!important;}
-        #eierSide{margin-top:0!important;padding-top:12px!important;}
-        #eierSide h2{margin-bottom:4px!important;font-size:20px!important;}
-        #eierSide > p.lite{margin-top:0!important;margin-bottom:6px!important;}
-        #eierSide .vet-ren-toolbar{display:none!important;}
-        #eierSide .vet-ren-wrap{margin-top:4px!important;}
-        #eierSide .vet-ren-linje{padding:6px 9px!important;margin:2px 0!important;}
-        #eierSide .vet-ren-under{margin-top:2px!important;margin-bottom:6px!important;}
-      `;
-      document.head.appendChild(s);
-    }
-
-    // Øverst holder vi bare det veterinæren bruker hele tiden.
-    // Pasienter = startliste, Bil og lager = min bil/lager. Logg ut beholdes.
-    skjulKnappMedTekst(['Journal','Fyll bil','Lagerlogg','Faktura','Oversikt','Backup / Import']);
-
-    // Oppsett vises bare for admin hvis den allerede er synlig gjennom eksisterende rollelogikk.
-    const topp = qs('.vet-toppkort');
-    if (topp) topp.classList.add('vet-topp-ryddet');
-  }
-
-  const oldVis = window.visVetSide || (typeof visVetSide === 'function' ? visVetSide : null);
-  if (oldVis && !window.__vetToppRyddOriginalVisVetSide) {
-    window.__vetToppRyddOriginalVisVetSide = oldVis;
-    window.visVetSide = function(){
-      const r = window.__vetToppRyddOriginalVisVetSide.apply(this, arguments);
-      setTimeout(ryddVetTopp, 0);
-      setTimeout(ryddVetTopp, 250);
-      return r;
-    };
-    try { visVetSide = window.visVetSide; } catch(e) {}
-  }
-
-  window.addEventListener('load', function(){
-    setTimeout(ryddVetTopp, 100);
-    setTimeout(ryddVetTopp, 700);
-    setTimeout(ryddVetTopp, 1400);
-  });
-  if (document.readyState !== 'loading') setTimeout(ryddVetTopp, 50);
-})();
-/* ===== SLUTT FIX RYDD TOPP ===== */
 
 /* === KOMPAKT PASIENTLISTE 10.06: tving én overskrift og lave rader === */
 (function(){
@@ -1111,7 +1045,7 @@
       el.style.borderRadius = '0';
     });
   }
-  document.addEventListener('DOMContentLoaded', () => setTimeout(kompaktPasientliste, 250));
+  // Ryddet: kompakt pasientliste kjøres når eierSide åpnes, ikke forsinket ved innlogging.
   const gammelVisVetSide = window.visVetSide;
   if (typeof gammelVisVetSide === 'function') {
     window.visVetSide = function(id){
@@ -1156,7 +1090,7 @@ async function lastJournalLogg(){
     const epost = String(userData?.user?.email || '').toLowerCase();
 
     let q = supabaseClient
-      .from('vet_journal_apning_logg')
+      .from('vet_journal_apningslogg')
       .select('id,klinikk_id,journal_id,dyr_id,dyreeier_id,auth_user_id,klinikk_bruker_id,bruker_epost,bruker_navn,journal_dato,journal_type,dyr_navn,dyreeier_navn,kilde,apnet_at,created_at')
       .order('apnet_at', { ascending:false })
       .limit(100);
@@ -1198,7 +1132,7 @@ window.lastJournalLogg = lastJournalLogg;
 document.addEventListener('click',function(e){
  const t=e.target;
  if(t && t.getAttribute && t.getAttribute('onclick')==="visVetSide('journalLoggSide')"){
-   setTimeout(lastJournalLogg,100);
+   // Ryddet: journal-logg lastes ved åpning av loggsiden.
  }
 });
 
@@ -1266,8 +1200,7 @@ document.addEventListener('click',function(e){
   }
 
   window.addEventListener('load', function(){
-    setTimeout(oppdaterSlettTestdataKnapp, 500);
-    setTimeout(oppdaterSlettTestdataKnapp, 1500);
+    // Ryddet: ingen forsinkede redraw-kall ved innlogging.
   });
 })();
 

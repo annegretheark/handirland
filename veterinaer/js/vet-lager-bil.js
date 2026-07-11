@@ -55,29 +55,79 @@ async function lastVetBilLager() {
 }
 
 async function lastVetFakturaer() {
-  // VIKTIG: fakturaer er en felles tabell som også kan inneholde veterinær/hovslager/testdata.
-  // Veterinærmodulen skal derfor bare ta med fakturaer der kunden_id finnes blant vet_dyreeiere
-  // som allerede er filtrert på aktiv klinikk/systemadmin. Hvis dyreeiere ikke er lastet ennå,
-  // viser vi heller 0 enn å risikere å blande inn tall fra andre moduler.
+  // Veterinær-appen har ikke alltid tabellen public.fakturaer.
+  // Derfor prøver vi tabellen først, men faller trygt tilbake til fakturadata som ligger på vet_journal.
   const vetKundeIder = new Set((vetDyreeiere || []).map(e => String(e.id)).filter(Boolean));
   if (!vetKundeIder.size) {
     vetFakturaer = [];
     return;
   }
 
-  const { data, error } = await supabaseClient
-    .from("fakturaer")
-    .select("id,fakturanr,dato,eks_mva,mva,inkl_mva,er_kreditnota,kreditnota_for,kunden_id,status,betalingsstatus")
-    .in("kunden_id", Array.from(vetKundeIder))
-    .order("dato", { ascending: false });
+  try {
+    const { data, error } = await supabaseClient
+      .from("fakturaer")
+      .select("id,fakturanr,dato,eks_mva,mva,inkl_mva,er_kreditnota,kreditnota_for,kunden_id,status,betalingsstatus")
+      .in("kunden_id", Array.from(vetKundeIder))
+      .order("dato", { ascending: false });
 
-  if (error) {
-    console.warn("Feil ved henting av veterinærfakturaer for MVA:", error.message);
-    vetFakturaer = [];
-    return;
+    if (!error) {
+      vetFakturaer = data || [];
+      return;
+    }
+
+    // Manglende fakturaer-tabell er ikke en feil i denne installasjonen.
+    if (!String(error.message || "").toLowerCase().includes("fakturaer")) {
+      console.warn("Feil ved henting av veterinærfakturaer for MVA:", error.message);
+    }
+  } catch (e) {
+    console.warn("Fakturatabell ikke tilgjengelig, bygger MVA fra journal:", e?.message || e);
   }
 
-  vetFakturaer = data || [];
+  vetFakturaer = byggVetFakturaerFraJournal();
+}
+
+function byggVetFakturaerFraJournal() {
+  const grupper = new Map();
+  const journals = (vetJournal || []).filter(j => {
+    const nr = String(j.fakturanr || "").trim();
+    if (!nr) return false;
+    const kundeId = typeof finnDyreeierIdForJournal === "function" ? finnDyreeierIdForJournal(j) : "";
+    return !kundeId || !vetDyreeiere?.length || new Set((vetDyreeiere || []).map(e => String(e.id))).has(String(kundeId));
+  });
+
+  journals.forEach(j => {
+    const nr = String(j.fakturanr || "").trim();
+    if (!grupper.has(nr)) {
+      grupper.set(nr, {
+        id: nr,
+        fakturanr: nr,
+        dato: String(j.fakturadato || j.faktura_dato || j.dato || "").slice(0, 10),
+        forfallsdato: String(j.forfallsdato || j.forfall || "").slice(0, 10),
+        kunden_id: typeof finnDyreeierIdForJournal === "function" ? finnDyreeierIdForJournal(j) : "",
+        eks_mva: 0,
+        mva: 0,
+        inkl_mva: 0,
+        er_kreditnota: /^K-/.test(nr),
+        status: "fakturert",
+        betalingsstatus: String(j.betalingsstatus || (j.betalt ? "betalt" : "ubetalt")),
+        betalt: j.betalt === true || String(j.betalingsstatus || "").toLowerCase() === "betalt"
+      });
+    }
+    const f = grupper.get(nr);
+    const eks = Number(j.belop_eks_mva || 0);
+    const satsRaw = Number(j.mva_sats ?? j.mva_prosent ?? j.mva ?? 25);
+    const sats = Number.isFinite(satsRaw) && satsRaw > 0 && satsRaw <= 100 ? satsRaw : 25;
+    const mva = eks * sats / 100;
+    f.eks_mva += eks;
+    f.mva += mva;
+    f.inkl_mva += eks + mva;
+    if (j.betalt === true || String(j.betalingsstatus || "").toLowerCase() === "betalt") {
+      f.betalt = true;
+      f.betalingsstatus = "betalt";
+    }
+  });
+
+  return Array.from(grupper.values()).sort((a, b) => String(b.dato || "").localeCompare(String(a.dato || "")));
 }
 
 function vareNavn(vareId) {
@@ -1488,7 +1538,7 @@ window.visFyllBilSide = async function visFyllBilSide() {
   document.addEventListener('click', function(e){
     if (e.target?.closest?.('#lagerSide')) setTimeout(bindReset, 0);
   }, true);
-  window.addEventListener('load', () => setTimeout(bindReset, 500));
+  // Ryddet: bindes ved klikk/DOM, ikke forsinket etter innlogging.
 })();
 
 
@@ -1502,7 +1552,7 @@ window.visFyllBilSide = async function visFyllBilSide() {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ryddFyllBilKnapper, { once:true });
   else ryddFyllBilKnapper();
-  window.addEventListener('load', ryddFyllBilKnapper);
+  // Ryddet: ingen ekstra load-repaint.
 })();
 
 
@@ -1637,7 +1687,7 @@ window.visFyllBilSide = async function visFyllBilSide() {
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindKnapper);
   else bindKnapper();
-  window.addEventListener('load', function(){ setTimeout(bindKnapper, 200); setTimeout(bindKnapper, 1000); });
+  // Ryddet: MutationObserver holder dette oppdatert uten forsinket load-repaint.
   try { new MutationObserver(function(){ bindKnapper(); }).observe(document.documentElement, { childList:true, subtree:true }); } catch(e) {}
 })();
 /* ===== SLUTT HARD KOBLING ===== */
@@ -1792,7 +1842,7 @@ try { window.nullstillVetBil = nullstillVetBil; } catch(e) {}
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindVetLagerBilFix);
   else bindVetLagerBilFix();
-  window.addEventListener('load', function(){ setTimeout(bindVetLagerBilFix, 100); setTimeout(bindVetLagerBilFix, 800); });
+  // Ryddet: MutationObserver holder dette oppdatert uten forsinket load-repaint.
   try { new MutationObserver(bindVetLagerBilFix).observe(document.documentElement, { childList:true, subtree:true }); } catch(e) {}
 
   try { window.fyllJournalBilVareValg = fyllJournalBilVareValg; } catch(e) {}

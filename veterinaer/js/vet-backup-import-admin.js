@@ -8,17 +8,12 @@ function vetBackupMelding(tekst, erFeil = false) {
   el.style.color = erFeil ? "#b42318" : "#116329";
 }
 
-function vetLastNedFil(filnavn, innhold, mime = "application/json") {
-  const blob = new Blob([innhold], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filnavn;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+function vetLastNedFil() {
+  // Deaktivert med vilje: backup skal ikke lastes ned lokalt fra nettleseren.
+  // Backup lagres kun i Supabase Storage via Edge Function auto-vet-backup.
+  console.warn("Lokal nedlasting av backup er deaktivert. Backup lagres i Supabase Storage.");
 }
+
 
 async function vetHentTabell(tabell) {
   const { data, error } = await supabaseClient
@@ -33,43 +28,339 @@ async function vetHentTabell(tabell) {
   return { data: data || [], error: null };
 }
 
-async function vetLagBackup() {
-  vetBackupMelding("");
+function vetBackupErSystemadmin() {
+  try { if (window.vetErSystemAdmin === true || vetErSystemAdmin === true) return true; } catch(e) {}
+  const r = String((window.vetKlinikkRolle || (typeof vetKlinikkRolle !== "undefined" ? vetKlinikkRolle : "")) || "").toLowerCase().replace(/[\s_\-]+/g, "").trim();
+  return r === "systemadmin" || r === "systemadministrator";
+}
 
-  const tabeller = [
-    "vet_klinikker",
-    "vet_klinikk_brukere",
-    "vet_dyreeiere",
-    "vet_dyr",
-    "vet_priser",
-    "vet_journal",
-    "vet_journal_varer",
-    "vet_journal_bilder"
-  ];
+function vetBackupErKjedeadmin() {
+  try { if (typeof window.vetErKjedeAdmin === "function" && window.vetErKjedeAdmin()) return true; } catch(e) {}
+  const r = String((window.vetKlinikkRolle || (typeof vetKlinikkRolle !== "undefined" ? vetKlinikkRolle : "")) || "").toLowerCase().replace(/[\s_\-]+/g, "").trim();
+  return ["kjedeadmin", "kjedeadministrator", "konsernadmin", "konsernadministrator", "chainadmin"].includes(r);
+}
 
-  const backup = {
-    type: "rett-i-lomma-veterinaer-backup",
-    versjon: 1,
-    laget: new Date().toISOString(),
-    tabeller: {}
-  };
+function vetBackupScopeValg() {
+  const scopeEl = document.getElementById("vetBackupScope");
+  if (!scopeEl) return vetBackupErSystemadmin() ? "all" : (vetBackupErKjedeadmin() ? "chain" : "clinic");
+  return String(scopeEl.value || "clinic").toLowerCase();
+}
 
-  for (const tabell of tabeller) {
-    const res = await vetHentTabell(tabell);
-    backup.tabeller[tabell] = res.data;
-    if (res.error) {
-      backup.tabeller[tabell + "_error"] = res.error;
-    }
+function vetSettBackupProgress(prosent, tekst) {
+  const wrap = document.getElementById("vetBackupProgressWrap");
+  const bar = document.getElementById("vetBackupProgressBar");
+  const txt = document.getElementById("vetBackupProgressText");
+  if (wrap) wrap.classList.remove("skjult");
+  if (bar) bar.style.width = Math.max(0, Math.min(100, prosent || 0)) + "%";
+  if (txt) txt.textContent = tekst || "";
+}
+
+function vetHentBackupHistorikk() {
+  try { return JSON.parse(localStorage.getItem("vetBackupHistorikk") || "[]") || []; } catch(e) { return []; }
+}
+
+
+function vetBackupEscape(v) {
+  const escFn = (typeof vetEsc === "function") ? vetEsc : (x) => String(x ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#039;");
+  return escFn(v);
+}
+
+function vetBackupDatoFraPath(path) {
+  const navn = String(path || "");
+  const m = navn.match(/vet-backup-(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);
+  if (!m) return "";
+  return `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}:${m[6]}`;
+}
+
+let vetValgtBackupPath = "";
+let vetSupabaseBackupHistorikk = [];
+let vetValgtBackupKlinikker = [];
+
+async function vetKallBackupFunction(body) {
+  const { data, error } = await supabaseClient.functions.invoke("auto-vet-backup", { body });
+  if (error) throw new Error(error.message || "Edge Function feilet.");
+  if (!data || data.ok === false) throw new Error(data?.error || "Backup-funksjonen feilet.");
+  return data;
+}
+
+function vetTegnRestoreKlinikkValg(klinikker, backupScope) {
+  const wrap = document.getElementById("vetRestoreKlinikkWrap");
+  const sel = document.getElementById("vetRestoreKlinikkId");
+  const knapp = document.getElementById("vetRestoreKnapp");
+  vetValgtBackupKlinikker = Array.isArray(klinikker) ? klinikker : [];
+  if (!wrap || !sel) return;
+
+  if (!vetValgtBackupPath) {
+    wrap.classList.add("skjult");
+    sel.innerHTML = '<option value="">Ingen backup valgt</option>';
+    if (knapp) knapp.disabled = true;
+    return;
   }
 
-  const dato = new Date().toISOString().slice(0, 10);
-  vetLastNedFil(
-    `veterinaer_backup_${dato}.json`,
-    JSON.stringify(backup, null, 2),
-    "application/json"
-  );
+  if (!vetValgtBackupKlinikker.length) {
+    wrap.classList.remove("skjult");
+    sel.innerHTML = '<option value="">Fant ingen klinikker i valgt backup</option>';
+    if (knapp) knapp.disabled = false;
+    return;
+  }
 
-  vetBackupMelding("Backup laget og lastet ned.");
+  const opts = ['<option value="">Velg klinikk som skal gjenopprettes</option>'].concat(vetValgtBackupKlinikker.map(function(k) {
+    const id = vetBackupEscape(k.id || "");
+    const navn = vetBackupEscape(k.navn || k.name || k.id || "Ukjent klinikk");
+    return '<option value="' + id + '">' + navn + ' (' + id + ')</option>';
+  }));
+  sel.innerHTML = opts.join("");
+
+  // Hvis backupen bare inneholder én klinikk, velg den automatisk.
+  if (vetValgtBackupKlinikker.length === 1 && vetValgtBackupKlinikker[0]?.id) {
+    sel.value = String(vetValgtBackupKlinikker[0].id);
+  }
+
+  wrap.classList.remove("skjult");
+  if (knapp) knapp.disabled = !sel.value;
+}
+
+function vetOppdaterRestoreKnappEtterKlinikkvalg() {
+  const knapp = document.getElementById("vetRestoreKnapp");
+  const sel = document.getElementById("vetRestoreKlinikkId");
+  if (!knapp) return;
+  if (!vetValgtBackupPath) { knapp.disabled = true; return; }
+  if (vetValgtBackupKlinikker.length > 0 && sel && !String(sel.value || "").trim()) {
+    knapp.disabled = true;
+    return;
+  }
+  knapp.disabled = false;
+}
+
+async function vetVelgBackupFraListe(path) {
+  vetValgtBackupPath = String(path || "");
+  const info = document.getElementById("vetRestoreValgtInfo");
+  const knapp = document.getElementById("vetRestoreKnapp");
+  if (info) info.textContent = vetValgtBackupPath ? ("Valgt backup: " + vetValgtBackupPath + " - henter klinikker ...") : "Ingen backup valgt.";
+  if (knapp) knapp.disabled = true;
+  vetTegnRestoreKlinikkValg([]);
+
+  if (vetValgtBackupPath) {
+    try {
+      // Hent alltid klinikkliste fra valgt backup. Ikke stol på lokal rollevariabel i GUI.
+      // Edge Function kontrollerer rettighetene sikkert på serversiden.
+      const data = await vetKallBackupFunction({ action: "inspect", path: vetValgtBackupPath, source: "manual-gui" });
+      const klinikker = data.klinikker || [];
+      vetTegnRestoreKlinikkValg(klinikker, data.scope || "");
+      if (info) {
+        if (klinikker.length) {
+          info.textContent = "Valgt backup: " + vetValgtBackupPath + " - velg klinikk under før gjenoppretting.";
+        } else {
+          info.textContent = "Valgt backup: " + vetValgtBackupPath + " - fant ingen klinikkliste i backupen.";
+        }
+      }
+      vetBackupMelding(klinikker.length ? "Backup valgt. Velg klinikk som skal gjenopprettes." : "Backup valgt, men klinikklisten var tom.", !klinikker.length);
+    } catch (e) {
+      vetValgtBackupKlinikker = [];
+      if (info) info.textContent = "Valgt backup: " + vetValgtBackupPath + " - kunne ikke hente klinikkliste.";
+      vetBackupMelding("Backup valgt, men kunne ikke hente klinikkliste: " + (e.message || e), true);
+    }
+  } else {
+    vetBackupMelding("");
+  }
+  vetOppdaterRestoreKnappEtterKlinikkvalg();
+  const restoreOverskrift = document.getElementById("vetRestoreValgtInfo");
+  if (restoreOverskrift && typeof restoreOverskrift.scrollIntoView === "function") {
+    restoreOverskrift.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function vetTegnSupabaseBackupHistorikk(liste) {
+  const el = document.getElementById("vetBackupHistorikk");
+  if (!el) return;
+  vetSupabaseBackupHistorikk = Array.isArray(liste) ? liste : [];
+  if (!vetSupabaseBackupHistorikk.length) {
+    el.innerHTML = '<p class="lite">Ingen backup funnet i Supabase Storage for din rolle/klinikk ennå.</p>';
+    return;
+  }
+  el.innerHTML = vetSupabaseBackupHistorikk.map((b) => {
+    const path = String(b.path || "");
+    const dato = vetBackupEscape(b.laget || vetBackupDatoFraPath(path) || b.updated_at || "");
+    const scope = vetBackupEscape(b.scope || b.scopeTekst || "backup");
+    const storrelse = b.size ? ` - ${Math.round(Number(b.size) / 1024)} KB` : "";
+    return `<div class="listekort" style="display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap;">
+      <div><b>${dato}</b><br><span>${scope}</span><br><span class="lite">${vetBackupEscape(path)}${vetBackupEscape(storrelse)}</span></div>
+      <button type="button" class="secondary" onclick="vetVelgBackupFraListe('${vetBackupEscape(path)}')">Velg for gjenoppretting</button>
+    </div>`;
+  }).join("");
+}
+
+async function vetLastBackupHistorikkFraSupabase() {
+  vetBackupMelding("");
+  const el = document.getElementById("vetBackupHistorikk");
+  if (el) el.textContent = "Henter backup-liste fra Supabase ...";
+  try {
+    const scope = vetBackupScopeValg();
+    const data = await vetKallBackupFunction({
+      action: "list",
+      scope,
+      klinikk_id: scope === "all" ? null : vetAktivKlinikkId,
+      kjede_id: scope === "chain" ? vetAktivKlinikkId : null,
+      source: "manual-gui"
+    });
+    vetTegnSupabaseBackupHistorikk(data.backups || []);
+  } catch (e) {
+    if (el) el.innerHTML = '<p class="lite">Kunne ikke hente backup-liste fra Supabase.</p>';
+    vetBackupMelding("Feil ved henting av backup-liste: " + (e.message || e), true);
+  }
+}
+
+async function vetRestoreValgtBackup(event) {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  vetBackupMelding("");
+  if (!vetValgtBackupPath) {
+    vetBackupMelding("Velg en backup fra listen først.", true);
+    return false;
+  }
+  const restoreKlinikkId = String(document.getElementById("vetRestoreKlinikkId")?.value || "").trim();
+  if (vetValgtBackupKlinikker.length > 0 && !restoreKlinikkId) {
+    vetBackupMelding("Velg klinikk som skal gjenopprettes først.", true);
+    return false;
+  }
+  const restoreTekst = restoreKlinikkId ? ("kun klinikk " + restoreKlinikkId) : "hele valgt backup";
+  const sikker = confirm("Gjenopprette " + restoreTekst + " fra Supabase? Eksisterende rader med samme ID blir overskrevet.");
+  if (!sikker) return false;
+  const knapp = document.getElementById("vetRestoreKnapp");
+  if (knapp) { knapp.disabled = true; knapp.textContent = "Gjenoppretter ..."; }
+  try {
+    const data = await vetKallBackupFunction({ action: "restore", path: vetValgtBackupPath, restore_klinikk_id: restoreKlinikkId || null, source: "manual-gui" });
+    vetBackupMelding(`Gjenoppretting ferdig fra Supabase. ${data.rows || 0} rader lest inn${data.restore_klinikk_id ? " for valgt klinikk" : ""}.`);
+    if (typeof lastVetData === "function") await lastVetData();
+  } catch (e) {
+    vetBackupMelding("Feil ved gjenoppretting: " + (e.message || e), true);
+  } finally {
+    if (knapp) { knapp.disabled = false; knapp.textContent = "Gjenopprett valgt backup"; }
+  }
+  return false;
+}
+
+function vetLagreBackupHistorikk(rad) {
+  const liste = vetHentBackupHistorikk();
+  liste.unshift(rad);
+  localStorage.setItem("vetBackupHistorikk", JSON.stringify(liste.slice(0, 20)));
+  vetTegnBackupHistorikk();
+}
+
+function vetTegnBackupHistorikk() {
+  // Historikken skal nå vises fra Supabase Storage, ikke bare fra localStorage.
+  if (typeof vetLastBackupHistorikkFraSupabase === "function") {
+    vetLastBackupHistorikkFraSupabase().catch(function(e){ console.warn("Kunne ikke laste Supabase-backuphistorikk", e); });
+    return;
+  }
+}
+
+
+function vetOppdaterBackupGui() {
+  const scopeEl = document.getElementById("vetBackupScope");
+  const infoEl = document.getElementById("vetBackupRolleInfo");
+  const isSys = vetBackupErSystemadmin();
+  const isChain = vetBackupErKjedeadmin();
+
+  if (scopeEl) {
+    const allOpt = scopeEl.querySelector('option[value="all"]');
+    const chainOpt = scopeEl.querySelector('option[value="chain"]');
+    const clinicOpt = scopeEl.querySelector('option[value="clinic"]');
+    if (allOpt) allOpt.disabled = !isSys;
+    if (chainOpt) chainOpt.disabled = !(isSys || isChain);
+    if (clinicOpt) clinicOpt.disabled = false;
+    if (!isSys && !isChain) scopeEl.value = "clinic";
+    else if (!isSys && scopeEl.value === "all") scopeEl.value = "chain";
+  }
+
+  if (infoEl) {
+    if (isSys) {
+      infoEl.textContent = "Du er SYSADM: du kan ta backup av alle klinikker, hele aktiv kjede eller aktiv/valgt klinikk.";
+    } else if (isChain) {
+      infoEl.textContent = "Du er kjedeadmin: du kan ta backup av hele kjeden eller en klinikk i kjeden.";
+    } else if (typeof erKlinikkAdmin === "function" && erKlinikkAdmin()) {
+      infoEl.textContent = "Du er klinikkadmin: du kan ta backup av egen klinikk: " + (vetAktivKlinikk?.navn || "aktiv klinikk") + ".";
+    } else {
+      infoEl.textContent = "Backup er bare tilgjengelig for SYSADM, kjedeadmin og klinikkadmin.";
+    }
+  }
+  vetTegnBackupHistorikk();
+}
+
+async function vetLagBackup() {
+  vetBackupMelding("");
+  vetOppdaterBackupGui();
+
+  if (typeof erKlinikkAdmin === "function" && !erKlinikkAdmin()) {
+    vetBackupMelding("Backup er bare tilgjengelig for SYSADM, kjedeadmin og klinikkadmin.", true);
+    return;
+  }
+
+  const scope = vetBackupScopeValg();
+  const isSys = vetBackupErSystemadmin();
+  const isChain = vetBackupErKjedeadmin();
+  if (scope === "all" && !isSys) {
+    vetBackupMelding("Bare SYSADM kan ta backup av alle klinikker.", true);
+    return;
+  }
+  if (scope === "chain" && !(isSys || isChain)) {
+    vetBackupMelding("Bare SYSADM og kjedeadmin kan ta backup av hele kjeden.", true);
+    return;
+  }
+  if (scope !== "all" && !vetAktivKlinikkId) {
+    vetBackupMelding("Fant ikke aktiv klinikk/kjede for backup.", true);
+    return;
+  }
+
+  const knapp = document.getElementById("vetBackupKnapp");
+  if (knapp) { knapp.disabled = true; knapp.textContent = "Kjører backup ..."; }
+  vetSettBackupProgress(8, "Starter backup ...");
+
+  try {
+    vetSettBackupProgress(22, "Henter klinikker og brukere ...");
+    const { data, error } = await supabaseClient.functions.invoke("auto-vet-backup", {
+      body: {
+        scope,
+        klinikk_id: scope === "all" ? null : vetAktivKlinikkId,
+        kjede_id: scope === "chain" ? vetAktivKlinikkId : null,
+        source: "manual-gui"
+      }
+    });
+
+    vetSettBackupProgress(72, "Pakker backupdata ...");
+    if (error) throw new Error(error.message || "Edge Function feilet.");
+    if (!data || data.ok === false) throw new Error(data?.error || "Backup feilet.");
+
+    const backup = data.backup || data;
+
+    // Backup skal lagres i Supabase Storage av Edge Function-en.
+    // Vi laster ikke automatisk ned lokal kopi her, slik at Supabase er kilden til backup.
+    if (!data.path) {
+      throw new Error("Backup ble laget, men mangler Storage-path fra Supabase.");
+    }
+
+    vetSettBackupProgress(100, "Backup lagret i Supabase Storage.");
+    const tabeller = backup?.tabeller ? Object.keys(backup.tabeller).filter(k => !k.endsWith("_error")).length : (data.table_count || 0);
+    const scopeTekst = scope === "all" ? "alle klinikker" : (scope === "chain" ? "hele kjeden" : "egen/valgt klinikk");
+    const storageTekst = ` Lagret i Supabase Storage: vet-backups/${data.path}.`;
+    const klinikkAntall = Number(backup?.status?.clinic_count ?? data?.clinic_count ?? 0);
+    const klinikkTekst = scope === "all" ? ` Klinikker funnet: ${klinikkAntall}.` : "";
+    vetBackupMelding(`Backup ferdig. Omfang: ${scopeTekst}. Tabeller: ${tabeller}.${klinikkTekst}${storageTekst}`);
+
+    const info = document.getElementById("vetSisteBackupInfo");
+    if (info) info.textContent = `Siste backup: ${new Date().toLocaleString("nb-NO")} - ${scopeTekst}`;
+    vetLagreBackupHistorikk({
+      dato: new Date().toLocaleString("nb-NO"),
+      scopeTekst,
+      navn: vetAktivKlinikk?.navn || "Alle",
+      path: data.path
+    });
+    if (typeof vetLastBackupHistorikkFraSupabase === "function") await vetLastBackupHistorikkFraSupabase();
+  } catch (e) {
+    vetSettBackupProgress(100, "Backup feilet.");
+    vetBackupMelding("Feil ved backup: " + (e.message || e), true);
+  } finally {
+    if (knapp) { knapp.disabled = false; knapp.textContent = "Start backup"; }
+  }
 }
 
 function vetLesFilSomTekst(fil) {
@@ -550,211 +841,87 @@ async function opprettKlinikkBruker() {
   await lastKlinikkBrukere();
 }
 
-function kobleVet() {
-  document.getElementById("vetArbeidKnapp")?.addEventListener("click", toggleVetArbeidMeny);
-  document.getElementById("vetAdminKnapp")?.addEventListener("click", toggleVetAdminMeny);
 
-  document.getElementById("vetMenyDyreeiereKnapp")?.addEventListener("click", () => visVetSide("eierSide"));
-  document.getElementById("vetMenyNyDyreeierKnapp")?.addEventListener("click", nyDyreeier);
-  document.getElementById("vetMenyNyPasientKnapp")?.addEventListener("click", nyPasient);
-  document.getElementById("vetMenyJournalKnapp")?.addEventListener("click", () => visVetSide("journalSide"));
-  document.getElementById("vetMenyMinBilKnapp")?.addEventListener("click", () => visVetSide("lagerSide"));
-  document.getElementById("vetMenyFakturaKnapp")?.addEventListener("click", () => visVetSide("fakturaSide"));
+/* Eksporter bare backup/import/brukerfunksjoner.
+   Viktig: init, meny og oppstart styres kun av js/vet-app.js.
+   Tidligere lå en kopi av DOMContentLoaded/kobleVet her, som ga dobbel oppstart, blinking
+   og kunne sende brukeren til feil startside. */
+try { window.vetOppdaterBackupGui = vetOppdaterBackupGui; } catch(e) {}
+try { window.vetLagBackup = vetLagBackup; } catch(e) {}
+try { window.vetLastBackupHistorikkFraSupabase = vetLastBackupHistorikkFraSupabase; } catch(e) {}
+try { window.vetVelgBackupFraListe = vetVelgBackupFraListe; } catch(e) {}
+try { window.vetRestoreValgtBackup = vetRestoreValgtBackup; } catch(e) {}
+try { window.vetRestoreBackup = vetRestoreBackup; } catch(e) {}
+try { window.vetRestoreBackupDirekte = vetRestoreBackupDirekte; } catch(e) {}
+try { window.vetImporterPriserCsv = vetImporterPriserCsv; } catch(e) {}
+try { window.vetImporterVarerCsv = vetImporterVarerCsv; } catch(e) {}
+try { window.lastKlinikkBrukere = lastKlinikkBrukere; } catch(e) {}
+try { window.tegnKlinikkBrukere = tegnKlinikkBrukere; } catch(e) {}
+try { window.opprettKlinikkBruker = opprettKlinikkBruker; } catch(e) {}
+try { window.lagreKlinikkBruker = lagreKlinikkBruker; } catch(e) {}
+try { window.redigerKlinikkBruker = redigerKlinikkBruker; } catch(e) {}
+try { window.deaktiverKlinikkBruker = deaktiverKlinikkBruker; } catch(e) {}
 
-  document.getElementById("vetAdminKlinikkKnapp")?.addEventListener("click", () => visVetSide("klinikkSide"));
-  document.getElementById("vetAdminPrislisteKnapp")?.addEventListener("click", () => visVetSide("prisSide"));
-  document.getElementById("vetAdminOversiktKnapp")?.addEventListener("click", () => visVetSide("okonomiSide"));
-  document.getElementById("vetAdminLagerKnapp")?.addEventListener("click", () => visVetSide("lagerSide"));
-  document.getElementById("vetAdminBackupKnapp")?.addEventListener("click", () => visVetSide("backupSide"));
-
-  document.getElementById("nyDyreeierFastKnapp")?.addEventListener("click", nyDyreeier);
-  document.getElementById("nyPasientFastKnapp")?.addEventListener("click", nyPasient);
-
-  document.getElementById("vetOppsettKnapp")?.addEventListener("click", toggleVetOppsettMeny);
-  document.getElementById("vetVisSomVeterinaerKnapp")?.addEventListener("click", byttVetRollevisning);
-  document.getElementById("vetBackupKnapp")?.addEventListener("click", vetLagBackup);
-  document.getElementById("vetRestoreKnapp")?.addEventListener("click", vetRestoreBackup);
-  document.getElementById("vetImportPriserKnapp")?.addEventListener("click", vetImporterPriserCsv);
-  document.getElementById("vetImportVarerKnapp")?.addEventListener("click", vetImporterVarerCsv);
-  document.getElementById("hentFakturaGrunnlagKnapp")?.addEventListener("click", tegnFakturaGrunnlag);
-  document.getElementById("skrivUtVetFakturaKnapp")?.addEventListener("click", skrivUtVetFaktura);
-  document.getElementById("lagVetKreditnotaKnapp")?.addEventListener("click", lagVetKreditnota);
-  document.getElementById("fakturaDyreeierValg")?.addEventListener("change", tegnFakturaGrunnlag);
-  document.getElementById("oppdaterAdminOkonomiKnapp")?.addEventListener("click", () => { tegnAdminOkonomiOversikt(); tegnAdminMvaOversikt(); });
-  document.getElementById("adminOkonomiFilter")?.addEventListener("change", tegnAdminOkonomiOversikt);
-  document.getElementById("adminOkonomiFraDato")?.addEventListener("change", () => { tegnAdminOkonomiOversikt(); tegnAdminMvaOversikt(); });
-  document.getElementById("adminOkonomiTilDato")?.addEventListener("change", () => { tegnAdminOkonomiOversikt(); tegnAdminMvaOversikt(); });
-  document.getElementById("klinikkLogoFil")?.addEventListener("change", forhåndsvisKlinikkLogo);
-  document.getElementById("opprettKlinikkBrukerKnapp")?.addEventListener("click", opprettKlinikkBruker);
-  document.getElementById("lagreKlinikkBrukerKnapp")?.addEventListener("click", lagreKlinikkBruker);
-  document.getElementById("lagreKlinikkKnapp")?.addEventListener("click", lagreKlinikk);
-  document.getElementById("lagreDyreeierKnapp")?.addEventListener("click", lagreDyreeier);
-  document.getElementById("dyreeierDyrValg")?.addEventListener("change", brukValgtDyrFraDyreeier);
-  document.getElementById("nyttDyrForEierKnapp")?.addEventListener("click", leggTilNyttDyrForValgtDyreeier);
-  document.getElementById("redigerValgtDyrKnapp")?.addEventListener("click", redigerValgtDyrForDyreeier);
-  document.getElementById("dyreeierVelgForDyr")?.addEventListener("change", brukValgtDyreeierForDyr);
-  document.getElementById("lagreDyrKnapp")?.addEventListener("click", lagreDyr);
-  document.getElementById("lagreJournalKnapp")?.addEventListener("click", lagreJournal);
-  document.getElementById("lagrePrisKnapp")?.addEventListener("click", lagrePris);
-  document.getElementById("nyPrisKnapp")?.addEventListener("click", nullstillPris);
-  document.getElementById("journalDyreeierValg")?.addEventListener("change", brukValgtJournalDyreeier);
-  document.getElementById("journalPrisValg")?.addEventListener("change", brukValgtPrisIJournal);
-  document.getElementById("leggTilJournalBehandlingKnapp")?.addEventListener("click", leggTilJournalBehandling);
-  document.getElementById("leggTilJournalKjoringKnapp")?.addEventListener("click", leggTilJournalKjoring);
-  document.getElementById("leggTilJournalVareKnapp")?.addEventListener("click", leggTilJournalVare);
-  document.getElementById("lagreVetVareKnapp")?.addEventListener("click", lagreVetVare);
-  document.getElementById("nyVetVareKnapp")?.addEventListener("click", nullstillVetVare);
-  document.getElementById("oppdaterHovedlagerKnapp")?.addEventListener("click", oppdaterHovedlager);
-  document.getElementById("lagreVetBilKnapp")?.addEventListener("click", lagreVetBil);
-  document.getElementById("nyVetBilKnapp")?.addEventListener("click", nullstillVetBil);
-  document.getElementById("flyttTilBilKnapp")?.addEventListener("click", flyttTilBil);
-  document.getElementById("minBilValg")?.addEventListener("change", fyllMinBilSide);
-  document.getElementById("fyllMinBilFlereKnapp")?.addEventListener("click", fyllMinBilMedFlereVarer);
-  document.getElementById("journalBilValg")?.addEventListener("change", fyllJournalBilVareValg);
-  document.getElementById("journalBilValg")?.addEventListener("click", () => setTimeout(fyllJournalBilVareValg, 20));
-  document.getElementById("leggTilJournalVarerFraBilListeKnapp")?.addEventListener("click", leggTilJournalVarerFraBilListe);
-  document.getElementById("leggTilJournalVareFraBilKnapp")?.addEventListener("click", leggTilJournalVareFraBil);
-  document.getElementById("journalBildeGalleri")?.addEventListener("change", oppdaterJournalBildeInfo);
-  document.getElementById("journalBildeKamera")?.addEventListener("change", oppdaterJournalBildeInfo);
-  ["journalFastpris","journalTimepris","journalTimer","journalBehandlingAntall","journalVareAntall","journalVarePris","journalBilVareAntall"].forEach(id => document.getElementById(id)?.addEventListener("input", oppdaterJournalSum));
-  ["journalKm","journalKmPris"].forEach(id => document.getElementById(id)?.addEventListener("input", () => { tegnJournalKjoring(); oppdaterJournalSum(); }));
-  vetSett("journalDato", new Date().toISOString().split("T")[0]);
-  if (!vetTekst("journalKmPris")) vetSett("journalKmPris", "5.30");
-  settStandardFakturaDatoer();
-  fyllFakturaDyreeierValg();
-  fyllKreditnotaFakturaValg();
-  oppdaterAdminKlinikkSynlighet();
-  tegnJournalBehandlingListe();
-  tegnJournalKjoring();
-  tegnJournalVareListe();
-}
-
-async function ventPaSupabaseClient(maxMs = 5000) {
-  const start = Date.now();
-  while (!window.supabaseClient && Date.now() - start < maxMs) {
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  return !!window.supabaseClient;
-}
-
-function vetVisInitFeil(melding, error) {
-  console.error("Veterinaer init-feil:", melding, error || "");
-  try { document.body.classList.remove("vet-loading"); } catch(e) {}
-
-  const rolleEl = document.getElementById("vetToppRolle");
-  if (rolleEl) rolleEl.textContent = "Kunne ikke laste rolle";
-
-  const infoEl = document.getElementById("aktivKlinikkInfo");
-  if (infoEl) {
-    infoEl.textContent = melding || "Ukjent feil ved oppstart.";
-    infoEl.classList.remove("skjult");
-    infoEl.style.display = "";
-  }
-
-  try { oppdaterVetMenySynlighet(); } catch(e) {}
-  try { visVetSide("eierSide"); } catch(e) {}
-}
-
-document.addEventListener("DOMContentLoaded", async () => {
-  try {
-    if (!(await ventPaSupabaseClient())) {
-      vetVisInitFeil("Supabase/config.js ble ikke lastet. Sjekk at ../core/config.js finnes fra mappen rettilomma/veterinaer/.");
+/* === LOKAL ADMIN / SYSADM SAFETY FIX 2026-07-07 === */
+(function () {
+  function erSys() { try { return window.vetErSystemAdmin === true || vetErSystemAdmin === true; } catch(e) { return false; } }
+  function aktivKlinikk() { try { return vetTekst("klinikkId") || vetAktivKlinikkId || window.vetAktivKlinikkId || ""; } catch(e) { return ""; } }
+  const originalOpprett = typeof opprettKlinikkBruker === "function" ? opprettKlinikkBruker : null;
+  opprettKlinikkBruker = window.opprettKlinikkBruker = async function opprettKlinikkBrukerLokalAdminFix() {
+    vetMelding("klinikkBrukerMelding", "");
+    if (typeof erKlinikkAdmin === "function" && !erKlinikkAdmin()) {
+      vetMelding("klinikkBrukerMelding", "Kun klinikkadmin/systemadmin kan opprette brukere.");
       return;
     }
-
-    const sessionResult = await supabaseClient.auth.getSession();
-    const session = sessionResult?.data?.session;
-
-    if (!session) {
-      window.location.replace("veterinaer-login.html");
+    const klinikkId = aktivKlinikk();
+    const navn = vetTekst("nyBrukerNavn");
+    const epost = vetTekst("nyBrukerEpost").toLowerCase();
+    const passord = vetTekst("nyBrukerPassord");
+    let rolle = vetTekst("nyBrukerRolle") || "veterinaer";
+    if (!erSys() && String(rolle).toLowerCase() === "systemadmin") rolle = "admin";
+    if (!klinikkId) { vetMelding("klinikkBrukerMelding", "Velg/rediger klinikk først."); return; }
+    if (!epost || !passord) { vetMelding("klinikkBrukerMelding", "Skriv e-post og passord."); return; }
+    if (passord.length < 6) { vetMelding("klinikkBrukerMelding", "Passord må være minst 6 tegn."); return; }
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (!token) { vetMelding("klinikkBrukerMelding", "Du er ikke innlogget."); return; }
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/opprett-vet-bruker`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+      body: JSON.stringify({ navn, epost, passord, rolle, klinikk_id: klinikkId })
+    });
+    const svar = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      vetMelding("klinikkBrukerMelding", svar.error || "Kunne ikke opprette bruker. Kontroller at edge function tillater klinikkadmin å opprette lokal admin.");
       return;
     }
+    vetSett("nyBrukerNavn", ""); vetSett("nyBrukerEpost", ""); vetSett("nyBrukerPassord", ""); vetSett("nyBrukerRolle", "veterinaer");
+    vetMelding("klinikkBrukerMelding", rolle === "admin" ? "Lokal admin opprettet og koblet til valgt klinikk." : "Bruker opprettet og koblet til valgt klinikk.");
+    if (typeof lastKlinikkBrukere === "function") await lastKlinikkBrukere();
+  };
+})();
 
-    await lastVetKlinikkTilgang();
-    try { vetSettToppInfoFallback(); } catch(e) {}
-    try { oppdaterVetMenySynlighet(); } catch(e) {}
-
-    if (!vetErSystemAdmin && !vetAktivKlinikkId) {
-      // Ikke la skjermen henge på "Laster rolle". Vis årsaken tydelig før eventuell innlogging på nytt.
-      vetVisInitFeil("Ingen aktiv klinikk er koblet til denne brukeren. Be admin koble brukeren til klinikk eller bil.");
-      return;
-    }
-
-    try { kobleVet(); } catch(e) { console.warn("Kobling av knapper feilet, fortsetter:", e); }
-
+/* === SUPABASE BACKUP GUI INIT 2026-07-08 === */
+(function(){
+  function oppdaterHvisBackupSide(){
     try {
-      await lastVetData();
-    } catch(e) {
-      console.error("Feil ved lasting av veterinærdata:", e);
-      vetVisInitFeil("Rolle er lastet, men noen data kunne ikke hentes: " + (e?.message || e));
-      return;
-    }
-
-    try { vetSettToppInfoFallback(); } catch(e) {}
-    try { oppdaterVetMenySynlighet(); } catch(e) {}
-
-    if (erVetVisningVanlig()) {
-      visVetSide("eierSide");
-    } else {
-      visVetSide("okonomiSide");
-    }
-  } catch(e) {
-    vetVisInitFeil("Oppstart stoppet: " + (e?.message || e), e);
-  } finally {
-    try { document.body.classList.remove("vet-loading"); } catch(e) {}
-    try { vetSettToppInfoFallback(); } catch(e) {}
+      const side = document.getElementById("backupSide");
+      if (side && !side.classList.contains("skjult") && side.style.display !== "none") {
+        if (typeof vetOppdaterBackupGui === "function") vetOppdaterBackupGui();
+        if (typeof vetLastBackupHistorikkFraSupabase === "function") vetLastBackupHistorikkFraSupabase();
+      }
+    } catch(e) { console.warn("Kunne ikke oppdatere backup GUI", e); }
   }
-});
-
-window.visVetSide = visVetSide;
-window.redigerKlinikk = redigerKlinikk;
-window.redigerDyreeier = redigerDyreeier;
-window.redigerDyr = redigerDyr;
-window.fyllDyreeierDyrValg = fyllDyreeierDyrValg;
-window.brukValgtDyreeierForDyr = brukValgtDyreeierForDyr;
-
-window.redigerPris = redigerPris;
-window.redigerVetVare = redigerVetVare;
-window.redigerVetBil = redigerVetBil;
-window.fjernJournalBehandling = fjernJournalBehandling;
-window.fjernJournalVare = fjernJournalVare;
-
-window.vetLagBackup = vetLagBackup;
-window.vetRestoreBackup = vetRestoreBackup;
-window.vetImporterPriserCsv = vetImporterPriserCsv;
-window.vetImporterVarerCsv = vetImporterVarerCsv;
-
-
-window.opprettKlinikkBruker = opprettKlinikkBruker;
-window.erVetAdmin = erVetAdmin;
-window.skrivUtVetFaktura = skrivUtVetFaktura;
-window.tegnFakturaGrunnlag = tegnFakturaGrunnlag;
-
-window.byttVetRollevisning = byttVetRollevisning;
-window.oppdaterVetMenySynlighet = oppdaterVetMenySynlighet;
-
-window.leggTilNyttDyrForValgtDyreeier = leggTilNyttDyrForValgtDyreeier;
-window.redigerValgtDyrForDyreeier = redigerValgtDyrForDyreeier;
-
-window.fyllJournalDyreeierValg = fyllJournalDyreeierValg;
-window.brukValgtJournalDyreeier = brukValgtJournalDyreeier;
-
-window.nullstillDyrSkjemaBeholdEier = nullstillDyrSkjemaBeholdEier;
-window.fyllDyrSideDyrForEier = fyllDyrSideDyrForEier;
-
-window.toggleVetOppsettMeny = toggleVetOppsettMeny;
-window.fyllMinBilMedFlereVarer = fyllMinBilMedFlereVarer;
-window.fyllMinBilSide = fyllMinBilSide;
-
-window.tegnAdminOkonomiOversikt = tegnAdminOkonomiOversikt;
-window.tegnAdminMvaOversikt = tegnAdminMvaOversikt;
-window.lagVetKreditnota = lagVetKreditnota;
-window.fyllKreditnotaFakturaValg = fyllKreditnotaFakturaValg;
-
-window.leggTilJournalKjoring = leggTilJournalKjoring;
-
-window.nyDyreeier = nyDyreeier;
-window.nyPasient = nyPasient;
-window.toggleVetArbeidMeny = toggleVetArbeidMeny;
-window.toggleVetAdminMeny = toggleVetAdminMeny;
-
+  const gammelVis = window.visVetSide || (typeof visVetSide === "function" ? visVetSide : null);
+  if (gammelVis && !gammelVis.__vetBackupSupabaseWrap) {
+    const nyVis = function(id){
+      const r = gammelVis.apply(this, arguments);
+      if (String(id) === "backupSide") setTimeout(oppdaterHvisBackupSide, 50);
+      return r;
+    };
+    nyVis.__vetBackupSupabaseWrap = true;
+    window.visVetSide = nyVis;
+    try { visVetSide = nyVis; } catch(e) {}
+  }
+  document.addEventListener("DOMContentLoaded", function(){ setTimeout(oppdaterHvisBackupSide, 300); });
+})();
