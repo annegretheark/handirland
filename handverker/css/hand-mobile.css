@@ -618,3 +618,54 @@ table{
 /* RIL 20260706: fjern blinking/overganger i Admin-meny. */
 #adminMenyGruppe,#adminMenyKnapp,#adminMenyPanel,#handTopbarKort{animation:none!important;transition:none!important;}
 #adminMenyPanel{opacity:1!important;}
+
+/* RIL 20260706: hjelpefunksjoner i login-bildet. */
+.login-small-help {
+  margin-top: 8px;
+  width: auto;
+  min-width: 130px;
+}
+.login-help-box {
+  margin: 16px 0 8px;
+  padding: 14px;
+  border: 1px solid rgba(147,197,253,.35);
+  border-radius: 14px;
+  background: rgba(37,99,235,.10);
+  color: inherit;
+}
+.login-help-box strong {
+  display: block;
+  margin-bottom: 10px;
+}
+.login-help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.login-help-grid a,
+.login-help-grid button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 42px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(147,197,253,.35);
+  background: rgba(255,255,255,.08);
+  color: #bfdbfe;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+@media (max-width: 640px) {
+  .login-help-grid { grid-template-columns: 1fr; }
+}
+
+/* RIL final: stopp Admin-tekst blinking helt. */
+#handTopbarKort,#adminMenyGruppe,#adminMenyKnapp,#adminMenyPanel{animation:none!important;transition:none!important;}
+html.ril-admin-ready #adminMenyGruppe,html.ril-verified-sysadm #adminMenyGruppe,html.hand-is-sysadm #adminMenyGruppe{display:inline-block!important;visibility:visible!important;opacity:1!important;}
+#adminMenyKnapp{visibility:visible!important;opacity:1!important;min-width:96px!important;white-space:nowrap!important;}
+#adminMenyPanel[hidden],#adminMenyPanel:not(.apen):not(.open){display:none!important;visibility:hidden!important;pointer-events:none!important;}
+#adminMenyPanel.apen,#adminMenyPanel.open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;}

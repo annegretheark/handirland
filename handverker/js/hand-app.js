@@ -20,7 +20,7 @@ function tryggFunksjon(navn) {
   return typeof window[navn] === "function" ? window[navn] : undefined;
 }
 
-koble("loginKnapp", "click", tryggFunksjon("loggInn"));
+// Login bindes kun i hand-auth.js for å unngå doble innloggingskall.
 koble("glemtPassordKnapp", "click", tryggFunksjon("glemtPassord"));
 koble("lagreNyttPassordKnapp", "click", tryggFunksjon("lagreNyttPassord"));
 koble("tilbakeTilLoginKnapp", "click", tryggFunksjon("visLogin"));
@@ -156,6 +156,7 @@ async function startApp() {
 
     window.innloggetEpost = email;
     window.innloggetUserId = session.user.id || "";
+    try { sessionStorage.removeItem("handLoginReloadAfterSuccess"); } catch (e) {}
     try {
       localStorage.setItem("innloggetEpost", email);
       localStorage.setItem("handInnloggetEpost", email);
@@ -431,7 +432,7 @@ window.startModulerEtterInnlogging = startModulerEtterInnlogging;
   }
 
   window.handKobleKnapperEtterPartials = function(){
-    bind("loginKnapp", "click", "loggInn");
+    // Login bindes kun i hand-auth.js.
     bind("glemtPassordKnapp", "click", "glemtPassord");
     bind("lagreNyttPassordKnapp", "click", "lagreNyttPassord");
     bind("tilbakeTilLoginKnapp", "click", "visLogin");
@@ -455,4 +456,3 @@ window.startModulerEtterInnlogging = startModulerEtterInnlogging;
   document.addEventListener("DOMContentLoaded", function(){ setTimeout(window.handKobleKnapperEtterPartials, 50); });
   window.addEventListener("load", function(){ setTimeout(window.handKobleKnapperEtterPartials, 250); });
 })();
-

@@ -1,6 +1,53 @@
 <section id="sysadminPanelSide" class="kort skjult systemadmin-only">
   <h2>Systemadministrasjon</h2>
   <p class="info">Kun for Systembruker. Her administreres bedrifter, moduler og kundelinker.</p>
+
+
+  <div id="handSysadmAppFakturaPanel" class="kort systemadmin-only" style="border:2px solid #7c3aed; margin:14px 0; padding:14px;">
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+      <div>
+        <h3 style="margin-top:0;">Rettilomma appfakturaer</h3>
+        <p class="info" style="margin-top:0;">Oversikt over hva som er fakturert til Rettilomma sine Håndverker-kunder, antall fakturerbare brukere, gratisdager som gjenstår, og forhåndsvisning av faktura-PDF.</p>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="handSysadmAppFakturaOppdaterKnapp" type="button">Oppdater fakturaoversikt</button>
+        <button id="handSysadmAppFakturaKjorKnapp" type="button" style="background:#7c3aed;">Kjør fakturering nå</button>
+        <button id="handSysadmAppFakturaLukkPreviewKnapp" type="button" class="secondary" style="display:none;">Lukk forhåndsvisning</button>
+      </div>
+    </div>
+
+    <div id="handSysadmAppFakturaStatus" class="melding" style="margin:8px 0;"></div>
+
+    <div id="handSysadmAppFakturaSummary" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin:10px 0;"></div>
+
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin:10px 0;">
+      <div style="min-width:220px; flex:1;">
+        <label for="handSysadmAppFakturaSok">Søk firma / e-post / fakturanr</label>
+        <input id="handSysadmAppFakturaSok" placeholder="Søk i fakturaoversikten" class="hand-wide-input">
+      </div>
+      <div style="min-width:170px;">
+        <label for="handSysadmAppFakturaStatusFilter">Status</label>
+        <select id="handSysadmAppFakturaStatusFilter" class="hand-wide-input">
+          <option value="">Alle</option>
+          <option value="opprettet">Opprettet</option>
+          <option value="sendt">Sendt</option>
+          <option value="ubetalt">Ubetalt</option>
+          <option value="betalt">Betalt</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="handSysadmAppFakturaListe" style="overflow:auto; max-width:100%;">Ingen fakturaer lastet ennå.</div>
+
+    <div id="handSysadmAppFakturaPreview" style="display:none; margin-top:14px; border:1px solid #334155; border-radius:10px; overflow:hidden; background:#020617;">
+      <div style="display:flex; justify-content:space-between; gap:8px; align-items:center; padding:10px 12px; background:#111827;">
+        <strong id="handSysadmAppFakturaPreviewTittel">Forhåndsvisning</strong>
+        <a id="handSysadmAppFakturaPreviewNyFane" href="#" target="_blank" rel="noopener" style="color:#93c5fd;">Åpne i ny fane</a>
+      </div>
+      <iframe id="handSysadmAppFakturaPreviewFrame" title="Forhåndsvisning av faktura" style="width:100%; height:720px; border:0; background:white;"></iframe>
+    </div>
+  </div>
+
   <div id="handSysadmBackupRestorePanel" class="kort" style="border:1px solid #334155; margin:14px 0; padding:14px;">
     <h3>Sysadm backup / restore</h3>
     <p class="info">Sysadm kan alltid ta backup og restore for firma. Annen administrasjon av firma krever godkjenning fra firma-admin.</p>

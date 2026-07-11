@@ -137,6 +137,8 @@
   }
 
   function showApp() {
+    document.documentElement.classList.remove('hand-role-locking');
+    document.documentElement.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready');
     var app = $('appSide');
     show(app);
     if (app) {
@@ -159,6 +161,10 @@
 
   function showOnly(sideId, title) {
     installTopMenuOnlyCss();
+    // Når greknuts/sysadm har åpnet Admin-menyen i blank modus, må blank-låsen
+    // fjernes før valgt Admin-side vises. Ellers blir menyvalget kjørt, men
+    // siden holdes skjult av CSS-klassen ril-greknuts-admin-blank.
+    document.documentElement.classList.remove('ril-greknuts-admin-blank');
     document.documentElement.classList.remove('ril-topmenu-only');
     document.documentElement.classList.add('ril-side-selected');
     showApp();
@@ -197,8 +203,21 @@
     return false;
   }
 
-  function visLogin() { show($('loginSide')); hide($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(); }
-  function visNyttPassord() { hide($('loginSide')); show($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(); }
+  function visLogin() {
+    if (window.handLoginInProgress || window.handLoginSessionConfirmed) {
+      hide($('loginSide'));
+      hide($('nyttPassordSide'));
+      showApp();
+      return;
+    }
+    document.documentElement.classList.remove('hand-role-locking');
+    document.documentElement.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready');
+    show($('loginSide'));
+    hide($('nyttPassordSide'));
+    hide($('appSide'));
+    closeAdminMenu(true);
+  }
+  function visNyttPassord() { document.documentElement.classList.remove('hand-role-locking'); document.documentElement.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready'); hide($('loginSide')); show($('nyttPassordSide')); hide($('appSide')); closeAdminMenu(true); }
 
   async function visApp() {
     hide($('loginSide'));
@@ -262,6 +281,7 @@
   function handleButton(id) {
     var fn = ACTIONS[id];
     if (!fn) return false;
+    document.documentElement.classList.remove('ril-greknuts-admin-blank');
     fn();
     closeAdminMenu(true);
     return true;
@@ -277,9 +297,7 @@
       event.preventDefault();
       event.stopPropagation();
       if (event.stopImmediatePropagation) event.stopImmediatePropagation();
-      oppdaterAdminVisning();
-      lastAdminPointerOpen = Date.now();
-      if (typeof window.rilAdminMenuStableToggle === 'function') window.rilAdminMenuStableToggle(); else toggleAdminMenu();
+      toggleAdminMenu();
       return false;
     }
 
@@ -303,6 +321,7 @@
     var adminBtn = event.target && event.target.closest && event.target.closest('#adminMenyKnapp');
     if (adminBtn) {
       event.preventDefault(); event.stopPropagation(); if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      toggleAdminMenu();
       return false;
     }
 
@@ -320,7 +339,7 @@
 
   function bindFallback() {
     Object.keys(ACTIONS).forEach(function(id){ var b=$(id); if(b){ b.type='button'; b.onclick=function(e){ if(e){e.preventDefault(); e.stopPropagation();} handleButton(id); return false; }; } });
-    var admin=$('adminMenyKnapp'); if(admin){ admin.type='button'; admin.onclick=function(e){ if(e){e.preventDefault(); e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation();} if(Date.now()-lastAdminPointerOpen<650){ return false; } lastAdminPointerOpen=Date.now(); if (typeof window.rilAdminMenuStableToggle === 'function') window.rilAdminMenuStableToggle(); else toggleAdminMenu(); return false; }; }
+    var admin=$('adminMenyKnapp'); if(admin){ admin.type='button'; admin.onclick=function(e){ if(e){e.preventDefault(); e.stopPropagation(); if(e.stopImmediatePropagation) e.stopImmediatePropagation();} toggleAdminMenu(); return false; }; }
     oppdaterAdminVisning();
     if (!document.querySelector('.ril-active-side')) {
       document.documentElement.classList.add('ril-topmenu-only');

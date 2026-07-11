@@ -92,7 +92,9 @@ function bilMelding(tekst, erFeil = false) {
 
 function bilNavn(bil) {
   if (!bil) return "Bil";
-  return `${bil.navn || bil.name || bil.bilnavn || "Bil"}${bil.regnr ? " - " + bil.regnr : ""}`;
+  const navn = bil.navn || bil.name || bil.bilnavn || bil.merke || bil.modell || "Bil";
+  const regnr = bil.regnr || bil.registreringsnummer || bil.reg_nr || bil.reg || "";
+  return `${navn}${regnr ? " - " + regnr : ""}`;
 }
 
 function vareNavn(v) {
@@ -176,7 +178,7 @@ async function lastAnsatteForBiler(firmaId) {
   try {
     const { data, error } = await supabaseClient
       .from("hand_ansatt")
-      .select("id, navn, fullt_navn, name, epost, email, standard_bil_id, firma_id")
+      .select("id, navn, fullt_navn, name, epost, email, standard_bil_id, bil_id, firma_id")
       .eq("firma_id", firmaId);
 
     if (error) {
@@ -197,7 +199,7 @@ function hentAnsattForBil(bilId) {
   try {
     const liste = Array.isArray(window.ansatte) ? window.ansatte : [];
     const treff = liste
-      .filter(a => String(a.standard_bil_id || "") === String(bilId || ""))
+      .filter(a => String(a.standard_bil_id || a.bil_id || "") === String(bilId || ""))
       .map(ansattVisningsnavn);
 
     return treff.length ? treff.join(", ") : "Ikke tildelt";
@@ -1447,7 +1449,15 @@ function oppdaterAktivBilVisning() {
     if (finnes) select.value = bilId;
   }
 
-  const navn = select?.selectedOptions?.[0]?.textContent || localStorage.getItem("aktivBilNavn") || "";
+  let navn = select?.selectedOptions?.[0]?.textContent || localStorage.getItem("aktivBilNavn") || "";
+  if ((!navn || navn === bilId || /^\d+$/.test(String(navn).trim())) && bilId) {
+    const bil = hentBilFraId(bilId) || ((Array.isArray(window.biler) ? window.biler : []).find(b => String(b.id) === String(bilId)));
+    if (bil) navn = bilNavn(bil);
+  }
+  if (bilId && navn && navn !== bilId) {
+    localStorage.setItem("aktivBilNavn", navn);
+    window.aktivBilNavn = navn;
+  }
   if (info) {
     info.textContent = bilId ? "Aktiv bil: " + navn : "Ingen bil valgt.";
     info.style.color = bilId ? "#86efac" : "#fca5a5";
@@ -1465,8 +1475,14 @@ async function byttBil() {
     window.aktivBilId = "";
   } else {
     localStorage.setItem("aktivBilId", String(bilId));
-    localStorage.setItem("aktivBilNavn", select.selectedOptions?.[0]?.textContent || "");
+    let valgtTekst = select.selectedOptions?.[0]?.textContent || "";
+    if (!valgtTekst || valgtTekst === String(bilId) || /^\d+$/.test(String(valgtTekst).trim())) {
+      const bil = hentBilFraId(bilId) || ((Array.isArray(window.biler) ? window.biler : []).find(b => String(b.id) === String(bilId)));
+      if (bil) valgtTekst = bilNavn(bil);
+    }
+    localStorage.setItem("aktivBilNavn", valgtTekst || "");
     window.aktivBilId = String(bilId);
+    window.aktivBilNavn = valgtTekst || "";
   }
 
   oppdaterAktivBilVisning();
@@ -2882,7 +2898,7 @@ window.kobleBilLagerListeKnappRobust = kobleBilLagerListeKnappRobust;
   function ansattForBilRen(bilId) {
     const ansatte = Array.isArray(window.ansatte) ? window.ansatte : [];
     const navn = ansatte
-      .filter(a => String(a.standard_bil_id || "") === String(bilId || ""))
+      .filter(a => String(a.standard_bil_id || a.bil_id || "") === String(bilId || ""))
       .map(ansattNavnRen)
       .filter(Boolean);
     return navn.length ? navn.join(", ") : "Ikke tildelt";

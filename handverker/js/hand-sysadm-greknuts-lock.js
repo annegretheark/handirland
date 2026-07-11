@@ -65,5 +65,5 @@
   document.addEventListener('DOMContentLoaded', function(){ refresh(); setTimeout(refresh,250); setTimeout(refresh,1000); });
   document.addEventListener('handPartialerLastet', function(){ refresh(); setTimeout(refresh,200); });
   window.addEventListener('load', function(){ refresh(); setTimeout(refresh,500); setTimeout(refresh,1500); });
-  setInterval(function(){ refresh(); }, 2000);
+  // Ingen setInterval her: det var årsaken til Admin/SysAdm-blinking.
 })();

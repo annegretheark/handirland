@@ -1,4 +1,5 @@
 console.log("okonomi.js er lastet - klikkbar økonomioversikt med fakturastatus");
+window.__okonomiHentFeil = [];
 
 (function okonomiInstallerMobilCss() {
   if (document.getElementById("okonomiMobilCss")) return;
@@ -976,6 +977,8 @@ async function okonomiHentTabell(tabellnavn) {
 
     if (error) {
       console.warn("Kunne ikke hente " + tabellnavn + ":", error.message);
+      window.__okonomiHentFeil = window.__okonomiHentFeil || [];
+      window.__okonomiHentFeil.push(tabellnavn + ": " + error.message);
       return [];
     }
 
@@ -1236,6 +1239,7 @@ async function visOkonomiOversikt() {
 
   if (melding) melding.textContent = "Henter økonomioversikt...";
   container.innerHTML = "";
+  window.__okonomiHentFeil = [];
 
   if (typeof lastKunder === "function") {
     await lastKunder();
@@ -1364,7 +1368,14 @@ async function visOkonomiOversikt() {
   okonomiKobleRadklikk();
 
   if (melding) {
-    melding.textContent = "Økonomioversikt oppdatert. Timer, varer og utlegg er samlet per kunde/prosjekt.";
+    const feil = (window.__okonomiHentFeil || []).filter(Boolean);
+    if (feil.length) {
+      melding.textContent = "Økonomioversikten er ufullstendig: " + feil.join(" | ");
+      melding.style.color = "#ff6b6b";
+    } else {
+      melding.textContent = "Økonomioversikt oppdatert. Fakturert og ikke fakturert vises samtidig.";
+      melding.style.color = "";
+    }
   }
 }
 

@@ -152,7 +152,7 @@ window.addEventListener("load", function () {
   }
 
   const loginKnapp = document.getElementById("loginKnapp");
-  if (loginKnapp) {
+  if (loginKnapp && typeof window.handLoginFixed !== "function") {
     loginKnapp.onclick = function () {
       window.loggInn();
     };
@@ -199,7 +199,7 @@ window.addEventListener("load", function () {
   const loginKnapp = document.getElementById("loginKnapp");
   const glemtKnapp = document.getElementById("glemtPassordKnapp");
 
-  if (loginKnapp) {
+  if (loginKnapp && typeof window.handLoginFixed !== "function") {
     loginKnapp.onclick = function () {
       if (typeof window.loggInn === "function") {
         window.loggInn();

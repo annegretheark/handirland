@@ -9,6 +9,13 @@ window.innloggetAnsattId = "";
 window.aktivBilId = window.aktivBilId || "";
 window.aktivBilNavn = window.aktivBilNavn || "";
 
+function handBilVisningsnavn(bil) {
+  if (!bil) return "Bil";
+  const navn = bil.navn || bil.name || bil.bilnavn || bil.merke || bil.modell || "Bil";
+  const regnr = bil.regnr || bil.registreringsnummer || bil.reg_nr || bil.reg || "";
+  return `${navn}${regnr ? " - " + regnr : ""}`;
+}
+
 function settAktivBil(bilId, bilNavn) {
   window.aktivBilId = bilId ? String(bilId) : "";
   window.aktivBilNavn = bilNavn || "";
@@ -43,7 +50,7 @@ async function velgAktivBilVedInnlogging(ansattData) {
     if (standardBilId) {
       const bil = biler.find(b => String(b.id) === String(standardBilId));
       if (bil) {
-        settAktivBil(bil.id, `${bil.navn || "Bil"}${bil.regnr ? " - " + bil.regnr : ""}`);
+        settAktivBil(bil.id, handBilVisningsnavn(bil));
         return;
       }
     }
@@ -52,37 +59,23 @@ async function velgAktivBilVedInnlogging(ansattData) {
     if (lagretBilId) {
       const bil = biler.find(b => String(b.id) === String(lagretBilId));
       if (bil) {
-        settAktivBil(bil.id, `${bil.navn || "Bil"}${bil.regnr ? " - " + bil.regnr : ""}`);
+        settAktivBil(bil.id, handBilVisningsnavn(bil));
         return;
       }
     }
 
     if (biler.length === 1) {
       const bil = biler[0];
-      settAktivBil(bil.id, `${bil.navn || "Bil"}${bil.regnr ? " - " + bil.regnr : ""}`);
+      settAktivBil(bil.id, handBilVisningsnavn(bil));
       if (ansattData?.id) {
         await supabaseClient.from("hand_ansatt").update({ standard_bil_id: bil.id }).eq("id", ansattData.id);
       }
       return;
     }
 
-    const tekst = biler
-      .map((b, i) => `${i + 1}: ${b.navn || "Bil"}${b.regnr ? " - " + b.regnr : ""}`)
-      .join("\n");
-
-    const svar = prompt("Velg bil for denne arbeidsøkten:\n\n" + tekst + "\n\nSkriv nummer:");
-    const indeks = Number(svar) - 1;
-
-    if (Number.isInteger(indeks) && biler[indeks]) {
-      const bil = biler[indeks];
-      settAktivBil(bil.id, `${bil.navn || "Bil"}${bil.regnr ? " - " + bil.regnr : ""}`);
-
-      if (ansattData?.id && confirm("Skal denne bilen lagres som standard bil for brukeren?")) {
-        await supabaseClient.from("hand_ansatt").update({ standard_bil_id: bil.id }).eq("id", ansattData.id);
-      }
-    } else {
-      settAktivBil("", "");
-    }
+    // Ikke stopp innlogging med prompt/confirm. Hvis brukeren ikke har standardbil,
+    // vis appen først; bilen kan velges inne i timeregistreringen.
+    settAktivBil("", "");
   } catch (e) {
     console.warn("Kunne ikke velge aktiv bil:", e);
   }
@@ -250,13 +243,41 @@ function oppdaterSysadmKnapp(email) {
   if (typeof window.oppdaterAdminVisning === "function") window.oppdaterAdminVisning();
 }
 
-async function loggInn() {
-  document.documentElement.classList.remove("ril-admin-ready");
-  const loginMelding = document.getElementById("loginMelding");
-  loginMelding.textContent = "";
+let handLoginPaagar = false;
 
-  const email = document.getElementById("loginEpost").value.trim().toLowerCase();
-  const password = document.getElementById("loginPassord").value;
+async function loggInn(event) {
+  if (event && typeof event.preventDefault === "function") event.preventDefault();
+  if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+  if (handLoginPaagar) return false;
+  handLoginPaagar = true;
+  const handLoginKnapp = document.getElementById("loginKnapp");
+  if (handLoginKnapp) { handLoginKnapp.disabled = true; handLoginKnapp.textContent = "Logger inn ..."; }
+  try {
+
+  document.documentElement.classList.remove("ril-admin-ready");
+  document.documentElement.classList.remove("hand-role-locking");
+  document.documentElement.classList.add("ril-role-ready", "hand-role-ready", "ril-auth-ready");
+  const loginMelding = document.getElementById("loginMelding");
+  if (loginMelding) loginMelding.textContent = "";
+
+  if ((!window.supabaseClient || !window.supabaseClient.auth) && typeof window.handVentPaSupabaseKlient === "function") {
+    try { await window.handVentPaSupabaseKlient(); } catch (e) { console.warn("Ventet på Supabase-klient feilet", e); }
+  }
+
+  const supabaseClient = window.supabaseClient;
+  if (!supabaseClient || !supabaseClient.auth) {
+    if (loginMelding) {
+      loginMelding.textContent = window.handConfigFeil ||
+        "Innlogging er ikke konfigurert: Supabase-klienten mangler. Sjekk js/core/config.js.";
+    }
+    console.error("Mangler window.supabaseClient ved innlogging", window.handConfigFeil || "");
+    return;
+  }
+
+  const emailFelt = document.getElementById("loginEpost");
+  const passordFelt = document.getElementById("loginPassord");
+  const email = String(emailFelt && emailFelt.value || "").trim().toLowerCase();
+  const password = String(passordFelt && passordFelt.value || "");
   const vilAdmin = document.getElementById("loginSomAdmin")?.checked === true;
 
   if (!email || !password) {
@@ -345,8 +366,8 @@ async function loggInn() {
       "Innlogging ok, men kunne ikke hente ansattdata: " +
       ansattError.message;
 
-    await supabaseClient.auth.signOut();
-
+    // Behold gyldig Auth-session selv om profiloppslaget feiler.
+    await visApp();
     return;
   }
 
@@ -505,14 +526,16 @@ async function loggInn() {
 
   // RIL FIX: sett tildelt/standard bil ETTER at appen/timersiden er bygget.
   // Beholder riktig innlogget hand_ansatt for jobber, men lar auth styre bilen.
-  try {
-    await velgAktivBilVedInnlogging(ansattData);
-    if (typeof window.oppdaterAktivBilVisning === "function") window.oppdaterAktivBilVisning();
-    if (typeof window.fyllAlleBilvalg === "function") await window.fyllAlleBilvalg();
-    if (typeof window.fyllVarevalgFraAktivBil === "function") await window.fyllVarevalgFraAktivBil();
-  } catch (e) {
-    console.warn("Kunne ikke sette tildelt bil etter innlogging:", e);
-  }
+  setTimeout(async function () {
+    try {
+      await velgAktivBilVedInnlogging(ansattData);
+      if (typeof window.oppdaterAktivBilVisning === "function") window.oppdaterAktivBilVisning();
+      if (typeof window.fyllAlleBilvalg === "function") await window.fyllAlleBilvalg();
+      if (typeof window.fyllVarevalgFraAktivBil === "function") await window.fyllVarevalgFraAktivBil();
+    } catch (e) {
+      console.warn("Kunne ikke sette tildelt bil etter innlogging:", e);
+    }
+  }, 0);
 
   if (erAdmin) {
     visAltForAdmin();
@@ -531,6 +554,19 @@ async function loggInn() {
   }
 
   oppdaterSysadmKnapp(email);
+
+  } catch (e) {
+    console.error("Uventet feil under innlogging:", e);
+    const loginMelding = document.getElementById("loginMelding");
+    if (loginMelding) {
+      loginMelding.textContent = "Innlogging stoppet av en teknisk feil: " + (e && e.message ? e.message : String(e));
+    }
+    // Ikke logg ut en gyldig session på grunn av feil i etterarbeidet.
+  } finally {
+    handLoginPaagar = false;
+    if (handLoginKnapp) { handLoginKnapp.disabled = false; handLoginKnapp.textContent = "Logg inn"; }
+  }
+  return false;
 }
 
 function handAppBaseUrl() {
@@ -771,11 +807,17 @@ window.erInnloggetSystemadmin = erInnloggetSystemadmin;
 window.visModulvalgKnappHvisSystemadmin = visModulvalgKnappHvisSystemadmin;
 window.oppdaterSysadmKnapp = oppdaterSysadmKnapp;
 
-document.addEventListener("DOMContentLoaded", () => {
+function handBindLoginKnapp() {
+  const knapp = document.getElementById("loginKnapp");
+  if (knapp && knapp.dataset.handLoginBound !== "1") {
+    knapp.dataset.handLoginBound = "1";
+    knapp.type = "button";
+    knapp.addEventListener("click", loggInn);
+  }
+}
 
-  document
-    .getElementById("loginKnapp")
-    ?.addEventListener("click", loggInn);
+document.addEventListener("DOMContentLoaded", () => {
+  handBindLoginKnapp();
 
   document
     .getElementById("glemtPassordKnapp")
@@ -797,7 +839,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document
     .getElementById("lagreNyttPassordKnapp")
     ?.addEventListener("click", lagreNyttPassord);
-});
+ });
+document.addEventListener("handPartialerLastet", handBindLoginKnapp);
+window.handBilVisningsnavn = handBilVisningsnavn;
 window.settAktivBil = settAktivBil;
 window.velgAktivBilVedInnlogging = velgAktivBilVedInnlogging;
 

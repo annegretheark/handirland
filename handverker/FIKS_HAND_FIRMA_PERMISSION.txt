@@ -1,0 +1,16 @@
+FEILEN SOM ER RETTET
+====================
+"permission denied for table hand_firma" betyr at Edge Function kommer inn,
+men database-rollen service_role mangler eksplisitt tabellrettighet.
+
+1. Kjor denne filen i Supabase SQL Editor:
+   supabase/migrations/20260711_fix_appfaktura_service_role.sql
+
+2. Deploy funksjonen pa nytt:
+   supabase functions deploy daglig-hand-appfaktura
+
+VIKTIG
+=======
+Funksjonen bruker na Supabase sin innebygde SUPABASE_SERVICE_ROLE_KEY forst.
+En eventuell feil HAND_SERVICE_ROLE_KEY overstyrer derfor ikke lenger den riktige
+innebygde nokkelen.

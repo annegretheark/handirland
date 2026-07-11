@@ -351,3 +351,24 @@ html:not(.ril-role-ready) #handTopbarKort{visibility:hidden;}
 /* RIL 20260706: fjern blinking/overganger i Admin-meny. */
 #adminMenyGruppe,#adminMenyKnapp,#adminMenyPanel,#handTopbarKort{animation:none!important;transition:none!important;}
 #adminMenyPanel{opacity:1!important;}
+
+/* RIL final: stopp Admin-tekst blinking helt. */
+#handTopbarKort,#adminMenyGruppe,#adminMenyKnapp,#adminMenyPanel{animation:none!important;transition:none!important;}
+html.ril-admin-ready #adminMenyGruppe,html.ril-verified-sysadm #adminMenyGruppe,html.hand-is-sysadm #adminMenyGruppe{display:inline-block!important;visibility:visible!important;opacity:1!important;}
+#adminMenyKnapp{visibility:visible!important;opacity:1!important;min-width:96px!important;white-space:nowrap!important;}
+#adminMenyPanel[hidden],#adminMenyPanel:not(.apen):not(.open){display:none!important;visibility:hidden!important;pointer-events:none!important;}
+#adminMenyPanel.apen,#adminMenyPanel.open{display:block!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;}
+
+
+/* Biometri og automatisk utlogging */
+.hand-biometri-login { margin: 12px 0 8px; padding: 12px; border: 1px solid rgba(90,150,220,.45); border-radius: 12px; background: rgba(20,48,78,.38); }
+.hand-biometri-knapp { display: block !important; width: 100%; visibility: visible !important; opacity: 1 !important; }
+.hand-biometri-valg { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: .9rem; line-height: 1.35; }
+.hand-biometri-status { min-height: 1.25em; margin: 8px 0 0; font-size: .88rem; }
+.hand-biometri-status[data-type="success"] { color: #9be6ad; }
+.hand-biometri-status[data-type="warning"] { color: #ffd27d; }
+.hand-biometri-status[data-type="error"] { color: #ff9b9b; }
+.hand-idle-warning { position: fixed; z-index: 2147483647; right: 18px; bottom: 18px; width: min(360px, calc(100vw - 36px)); padding: 18px; border-radius: 14px; background: #172b45; color: #fff; box-shadow: 0 12px 38px rgba(0,0,0,.4); border: 1px solid #668bb5; }
+.hand-idle-warning strong { display: block; font-size: 1.05rem; }
+.hand-idle-warning p { margin: 8px 0 14px; }
+.hand-idle-warning button { width: 100%; }

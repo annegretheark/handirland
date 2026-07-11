@@ -1,6 +1,7 @@
 
   <section id="loginSide" class="kort">
     <h1>Timeregistrering</h1>
+    <p id="loginIntroHjelp" class="login-intro-hjelp">Logg inn med registrert e-post. Bruk hjelpen nederst hvis du står fast.</p>
 
     <label for="loginEpost">E-post</label>
     <input id="loginEpost" type="email" autocomplete="username">
@@ -14,14 +15,36 @@
     </label>
 
     <button id="loginKnapp" type="button">Logg inn</button>
+
+    <div class="hand-biometri-login" aria-label="Biometrisk innlogging">
+      <button id="biometriLoginKnapp" type="button" class="secondary hand-biometri-knapp" style="display:block !important; visibility:visible !important; opacity:1 !important; width:100%">
+        <span aria-hidden="true">☝️</span> Logg inn med biometri
+      </button>
+      <label class="hand-biometri-valg">
+        <input id="biometriAktiverEtterLogin" type="checkbox" style="width:auto;">
+        Aktiver Face ID, Touch ID, fingeravtrykk eller Windows Hello på denne enheten
+      </label>
+      <p id="biometriStatus" class="hand-biometri-status" aria-live="polite"></p>
+    </div>
+
 <button id="glemtPassordKnapp" type="button" class="secondary">Glemt passord</button>
 
     <div class="login-help-links">
-      <a href="brukerdokumentasjon.html" target="_blank" rel="noopener">Brukerdokumentasjon</a>
+      <a href="brukerdokumentasjon.html" target="_blank" rel="noopener">Brukerveiledning</a>
       <button type="button" data-open-help>Hjelp</button>
     </div>
 
-    <div id="loginMelding" class="melding"></div>
+    
+<div class="login-install" style="margin-top:14px">
+<button type="button" id="showInstallHelp" class="secondary" onclick="(function(){var p=document.getElementById('installHelpPanel'); if(p){p.style.display=(p.style.display==='block')?'none':'block';}})()">📱 Installer på mobil</button>
+<div id="installHelpPanel" style="display:none;margin-top:10px;padding:12px;border:1px solid #31527a;border-radius:10px;background:#182b45;color:#fff">
+<b>iPhone/iPad</b><br>Safari → Del → Legg til på Hjem-skjerm.<br><br>
+<b>Android</b><br>Chrome → ⋮ → Installer app / Legg til på startsiden.
+</div>
+</div>
+
+
+<div id="loginMelding" class="melding"></div>
   </section>
 
   
@@ -38,7 +61,9 @@
     <button id="lagreNyttPassordKnapp" type="button">Lagre nytt passord</button>
     <button id="tilbakeTilLoginKnapp" type="button" class="secondary">Tilbake</button>
 
-    <div id="nyttPassordMelding" class="melding"></div>
+    <div id="nyttPassordMelding" class="melding">
+</div>
   </section>
 
   
+
