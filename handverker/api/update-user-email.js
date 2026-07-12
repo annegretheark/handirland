@@ -1,4 +1,4 @@
-// Vercel Serverless Function: oppdater ansatt e-post i Supabase Auth + hand_ansatt.
+// Vercel Serverless Function: oppdater e-post i Supabase Auth og tilhørende HAND-tabeller.
 // Krever Vercel Environment Variables:
 //   SUPABASE_URL=https://...supabase.co
 //   ENDREHANDEPOST=<Supabase Secret key sb_secret_...>
@@ -163,19 +163,59 @@ module.exports = async function handler(req, res) {
   try {
     const body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}');
     const ansattId = raw(body.ansatt_id);
-    const oldEmail = norm(body.old_email);
+    const firmaId = raw(body.firma_id);
+    let oldEmail = norm(body.old_email);
     const newEmail = norm(body.new_email);
     let authUserId = raw(body.user_id);
 
-    if (!ansattId || !newEmail) return json(res, 400, { ok: false, error: 'Mangler ansatt_id eller new_email.' });
-    if (oldEmail && oldEmail === newEmail) return json(res, 200, { ok: true, skipped: true });
+    if ((!ansattId && !firmaId) || !newEmail) {
+      return json(res, 400, { ok: false, error: 'Mangler ansatt_id/firma_id eller new_email.' });
+    }
 
     const accessToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     const requester = await getRequester(accessToken);
     const requesterEmail = norm(requester && requester.email);
     const requesterId = raw(requester && requester.id);
-    const allowed = await isSysadmin(requesterEmail) || await isFirmaAdmin(requesterId, requesterEmail);
-    if (!allowed) return json(res, 403, { ok: false, error: 'Ikke autorisert til å endre ansatt-e-post.' });
+    const requesterIsSysadmin = await isSysadmin(requesterEmail);
+    const requesterIsFirmaAdmin = await isFirmaAdmin(requesterId, requesterEmail);
+    if (!requesterIsSysadmin && !requesterIsFirmaAdmin) {
+      return json(res, 403, { ok: false, error: 'Ikke autorisert til å endre e-post.' });
+    }
+
+    if (firmaId) {
+      // Firmaredigering fra SysAdm-siden må være begrenset til global SysAdm.
+      if (!requesterIsSysadmin) return json(res, 403, { ok: false, error: 'Bare SysAdm kan endre firmaets Auth-e-post.' });
+
+      const firmaer = await selectFirstAvailable('hand_firma', ['id,epost,email', 'id,epost', 'id,email', 'id'], 'id=eq.' + encodeURIComponent(firmaId) + '&limit=1');
+      const firma = Array.isArray(firmaer) && firmaer[0] ? firmaer[0] : null;
+      if (!firma) return json(res, 404, { ok: false, error: 'Fant ikke firma i hand_firma.' });
+      oldEmail = oldEmail || norm(firma.epost || firma.email);
+
+      // Finn firmaeierens Auth-ID via firma_id først, deretter gammel e-post.
+      if (!authUserId) {
+        try {
+          const brukere = await selectFirstAvailable('hand_firma_bruker', ['user_id,epost,email,rolle,firma_id', 'user_id,epost,rolle,firma_id', 'user_id,email,rolle,firma_id', 'user_id,firma_id'], 'firma_id=eq.' + encodeURIComponent(firmaId) + '&limit=20');
+          const rows = Array.isArray(brukere) ? brukere : [];
+          const owner = rows.find(r => ADMIN_ROLES.includes(norm(r.rolle))) || rows.find(r => norm(r.epost || r.email) === oldEmail) || rows[0];
+          authUserId = raw(owner && owner.user_id);
+        } catch (_) {}
+      }
+      authUserId = await findAuthUserId({ user_id: authUserId, old_email: oldEmail });
+      if (!authUserId) {
+        return json(res, 409, { ok: false, error: 'Fant ikke Supabase Auth-bruker for firmaets gamle e-post. Ingen tabeller er oppdatert.' });
+      }
+
+      await updateAuthEmail(authUserId, newEmail);
+      await patchFirstAvailable('hand_firma', 'id=eq.' + encodeURIComponent(firmaId), [
+        { epost: newEmail },
+        { email: newEmail }
+      ]);
+      try { await patch('hand_firma_bruker', 'user_id=eq.' + encodeURIComponent(authUserId), { epost: newEmail }); } catch (_) {}
+      if (oldEmail) {
+        try { await patch('hand_firma_bruker', 'epost=ilike.' + encodeURIComponent(oldEmail), { epost: newEmail, user_id: authUserId }); } catch (_) {}
+      }
+      return json(res, 200, { ok: true, authUpdated: true, firmaUpdated: true, user_id: authUserId });
+    }
 
     const ansatte = await selectFirstAvailable('hand_ansatt', ['id,user_id,epost,email', 'id,user_id,epost', 'id,epost,email', 'id,epost', 'id'], 'id=eq.' + encodeURIComponent(ansattId) + '&limit=1');
     const ansatt = Array.isArray(ansatte) && ansatte[0] ? ansatte[0] : null;
@@ -183,26 +223,17 @@ module.exports = async function handler(req, res) {
 
     if (!authUserId) authUserId = raw(ansatt.user_id);
     authUserId = await findAuthUserId({ user_id: authUserId, old_email: oldEmail || ansatt.epost || ansatt.email });
-    if (!authUserId) {
-      return json(res, 409, {
-        ok: false,
-        error: 'Fant ikke Supabase Auth-bruker for gammel e-post. hand_ansatt er ikke oppdatert. Legg user_id på hand_ansatt eller sjekk at gammel e-post finnes i Authentication > Users.'
-      });
-    }
+    if (!authUserId) return json(res, 409, { ok: false, error: 'Fant ikke Supabase Auth-bruker for gammel e-post. hand_ansatt er ikke oppdatert.' });
 
     await updateAuthEmail(authUserId, newEmail);
-
     await patchFirstAvailable('hand_ansatt', 'id=eq.' + encodeURIComponent(ansattId), [
-      { epost: newEmail, user_id: authUserId },
-      { epost: newEmail },
-      { email: newEmail, user_id: authUserId },
-      { email: newEmail }
+      { epost: newEmail, user_id: authUserId }, { epost: newEmail },
+      { email: newEmail, user_id: authUserId }, { email: newEmail }
     ]);
     try { await patch('hand_firma_bruker', 'user_id=eq.' + encodeURIComponent(authUserId), { epost: newEmail }); } catch (_) {}
     if (oldEmail) {
       try { await patch('hand_firma_bruker', 'epost=ilike.' + encodeURIComponent(oldEmail), { epost: newEmail, user_id: authUserId }); } catch (_) {}
     }
-
     return json(res, 200, { ok: true, authUpdated: true, user_id: authUserId });
   } catch (e) {
     return json(res, e.status || 500, { ok: false, error: e.message || String(e), details: e.data || null });

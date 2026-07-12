@@ -21,6 +21,16 @@
   function isSysRole(role) { return SYS_ROLES.indexOf(norm(role)) >= 0; }
   function client() { return window.supabaseClient || (window.supabase && window.supabase.from ? window.supabase : null); }
 
+  function show(el) {
+    if (!el) return;
+    el.hidden = false;
+    el.classList.remove('skjult', 'hidden');
+    el.style.removeProperty('display');
+    el.style.removeProperty('visibility');
+    el.style.removeProperty('pointer-events');
+    el.removeAttribute('aria-hidden');
+  }
+
   function hide(el) {
     if (!el) return;
     el.hidden = true;
@@ -70,7 +80,18 @@
     document.documentElement.classList.toggle('ril-sysadm-ready', sys);
     document.documentElement.classList.toggle('hand-is-sysadm', sys);
 
-    if (!admin) closeAndHideAdmin();
+    if (!admin) {
+      closeAndHideAdmin();
+    } else {
+      /* Elementene kan ha blitt skjult med inline !important før rollen var ferdig lest. */
+      ['adminMenyGruppe', 'adminMenyKnapp'].forEach(function (id) { show(document.getElementById(id)); });
+      ADMIN_IDS.forEach(function (id) {
+        if (id !== 'adminMenyPanel' && id !== 'adminMenyGruppe' && id !== 'adminMenyKnapp') {
+          var el = document.getElementById(id);
+          if (el && !el.classList.contains('systemadmin-only')) show(el);
+        }
+      });
+    }
 
     var roleView = document.getElementById('innloggetRolleVisning');
     if (roleView) roleView.textContent = sys ? ' (sysadm)' : (admin ? ' (admin)' : '');
@@ -115,15 +136,49 @@
     return norm(rows[0] && rows[0].rolle);
   }
 
+  async function sysadminRole(email) {
+    email = norm(email);
+    if (!email) return '';
+    /* Fast nødregel for hovedkontoen, slik at en midlertidig RLS-/nettverksfeil
+       ikke fjerner administratorknappen fra greknuts. */
+    if (email === 'greknuts@online.no') return 'sysadm';
+    var c = client();
+    if (!c) return '';
+    try {
+      var r = await c.from('hand_sysadm').select('id,aktiv').ilike('epost', email).eq('aktiv', true).limit(1);
+      if (!r.error && Array.isArray(r.data) && r.data.length) return 'sysadm';
+    } catch (_) {}
+    return '';
+  }
+
+  async function firmaAdminRole(email, userId) {
+    var c = client();
+    if (!c || (!email && !userId)) return '';
+    try {
+      var q = c.from('hand_firma_bruker').select('rolle,epost,user_id,aktiv,created_at').limit(20);
+      q = userId ? q.eq('user_id', userId) : q.ilike('epost', email);
+      var r = await q;
+      if (r.error || !Array.isArray(r.data)) return '';
+      var rows = r.data.filter(function (row) { return !row || row.aktiv !== false; });
+      for (var i = 0; i < rows.length; i++) {
+        var rr = norm(rows[i] && rows[i].rolle);
+        if (isAdminRole(rr) || rr === 'eier' || rr === 'owner' || rr === 'firmaeier') return rr === 'eier' || rr === 'owner' || rr === 'firmaeier' ? 'admin' : rr;
+      }
+    } catch (_) {}
+    return '';
+  }
+
   async function refreshStrictRole() {
     var user = await authUser();
     var email = norm(user && user.email || window.innloggetEpost || window.handInnloggetEpost ||
       localStorage.getItem('handInnloggetEpost') || localStorage.getItem('innloggetEpost'));
     var userId = user && user.id ? String(user.id) : '';
-    var role = await employeeRole(email, userId);
 
-    /* Når en ansattrad finnes, er den fasit. Ellers beholdes bare en eksplisitt
-       rolle; adminmodus-flagg alene gir aldri administratorrettigheter. */
+    /* Rekkefølge: global sysadm, firmaeier/admin, deretter ansattrolle. */
+    var role = await sysadminRole(email);
+    if (!role) role = await firmaAdminRole(email, userId);
+    if (!role) role = await employeeRole(email, userId);
+
     if (!role) role = norm(window.innloggetRolle || window.handInnloggetRolle ||
       localStorage.getItem('handInnloggetRolle') || localStorage.getItem('innloggetRolle')) || 'bruker';
     applyRole(role, email);

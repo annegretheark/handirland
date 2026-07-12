@@ -228,11 +228,26 @@
     var sb = window.supabaseClient || window.sb;
     if(!sb || !sb.auth) throw new Error('Supabase-klienten er ikke tilgjengelig.');
 
-    var sessionResult = await sb.auth.getSession();
-    if(sessionResult && sessionResult.error) throw sessionResult.error;
-    var session = sessionResult && sessionResult.data && sessionResult.data.session;
+    // Auth-session gjenopprettes asynkront etter sideinnlasting. Vent litt i
+    // stedet for å vise en feil mens brukeren faktisk er innlogget.
+    var session = null;
+    var sessionError = null;
+    for(var i=0; i<40; i++){
+      var sessionResult = await sb.auth.getSession();
+      sessionError = sessionResult && sessionResult.error;
+      session = sessionResult && sessionResult.data && sessionResult.data.session;
+      if(session && session.access_token) break;
+      await new Promise(function(resolve){ setTimeout(resolve, 150); });
+    }
+    if((!session || !session.access_token) && sb.auth.refreshSession){
+      try{
+        var refreshed = await sb.auth.refreshSession();
+        session = refreshed && refreshed.data && refreshed.data.session;
+        if(refreshed && refreshed.error) sessionError = refreshed.error;
+      }catch(refreshError){ sessionError = refreshError; }
+    }
     if(!session || !session.access_token){
-      throw new Error('Ingen gyldig innlogging. Logg ut og inn igjen.');
+      throw new Error(sessionError && sessionError.message ? sessionError.message : 'Innloggingen er ikke klar. Logg ut og inn igjen dersom feilen fortsetter.');
     }
 
     var headers = {

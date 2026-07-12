@@ -172,7 +172,9 @@
     var side = activateSide(sideId);
     show(side);
     setTitle(title);
-    closeAdminMenu();
+    // Menyvalg skjer rett etter at menyen åpnes. Lukk alltid med force,
+    // ellers holder adminMenuHoldOpenUntil panelet synlig i ca. 1,2 sekunder.
+    closeAdminMenu(true);
   }
 
   function safeCall(name) {
@@ -316,6 +318,18 @@
   // derfor får vi lukket Admin-menyen og kjørt riktig navigasjon først.
   // Kun click: pointerdown + mousedown + click ga flere toggles/blink på Admin-knappen.
   window.addEventListener('click', globalCaptureHandler, true);
+
+  // Lukk menyen ved klikk utenfor og med Escape. Dette hindrer at et gammelt
+  // åpent panel blir liggende over SysAdm-/Admin-sidene.
+  document.addEventListener('click', function(event){
+    var panel = $('adminMenyPanel');
+    if (!panel || panel.hidden) return;
+    var inside = event.target && event.target.closest && event.target.closest('#adminMenyGruppe');
+    if (!inside) closeAdminMenu(true);
+  }, false);
+  document.addEventListener('keydown', function(event){
+    if (event.key === 'Escape') closeAdminMenu(true);
+  });
 
   document.addEventListener('click', function(event) {
     var adminBtn = event.target && event.target.closest && event.target.closest('#adminMenyKnapp');

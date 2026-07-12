@@ -1,6 +1,6 @@
 /* Rett i Lomma Håndverker - SysAdm full firmaredigering
    Fikser at SysAdm bare viser backup, og gjør alle hand_firma-rader redigerbare fra GUI.
-   Endrer kun hand_firma. Supabase Auth/e-post for innlogging endres ikke her. */
+   Synkroniserer endret firma-e-post til Supabase Auth via server-API før lagring. */
 (function(){
   'use strict';
   if (window.__HAND_SYSADM_EGET_FIRMA_FIX_20260707__) return;
@@ -109,6 +109,40 @@
     }
     throw last || new Error('Kunne ikke lagre hand_firma');
   }
+  async function synkFirmaEpostTilAuth(firmaId,gammelEpost,nyEpost){
+    gammelEpost=low(gammelEpost); nyEpost=low(nyEpost);
+    if(!firmaId || !nyEpost || gammelEpost===nyEpost) return {skipped:true};
+    var c=sb();
+    if(!c || !c.auth) throw new Error('Supabase Auth-klient er ikke tilgjengelig.');
+
+    var sr=await c.auth.getSession();
+    if(sr && sr.error) throw sr.error;
+    var session=sr && sr.data && sr.data.session;
+    var now=Math.floor(Date.now()/1000);
+    if(!session || !session.access_token || !session.expires_at || Number(session.expires_at)<now+120){
+      var rr=await c.auth.refreshSession();
+      if(rr && rr.error) throw rr.error;
+      session=rr && rr.data && rr.data.session;
+    }
+    if(!session || !session.access_token) throw new Error('Ingen gyldig innlogging. Logg ut og inn igjen.');
+
+    var payload={firma_id:firmaId,old_email:gammelEpost,new_email:nyEpost};
+    var base=txt((c && c.supabaseUrl) || window.SUPABASE_URL || window.APP_CONFIG && window.APP_CONFIG.SUPABASE_URL).replace(/\/$/,'');
+    if(!base) throw new Error('Fant ikke SUPABASE_URL i appen.');
+
+    var edge=await fetch(base+'/functions/v1/endrehandepost',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+session.access_token},
+      body:JSON.stringify(payload)
+    });
+    var data=null; try{ data=await edge.json(); }catch(_){ }
+    if(edge.status===401) throw new Error('Edge Function avviste innloggingen (401). Logg helt ut og inn igjen i riktig Supabase-prosjekt. '+(data && (data.details||data.error)||''));
+    if(!edge.ok || !data || data.ok!==true || data.authUpdated!==true){
+      throw new Error('Kunne ikke oppdatere Supabase Auth: '+(data && (data.error||data.details||data.message) || ('HTTP '+edge.status)));
+    }
+    return data;
+  }
+
   async function lagre(){
     if(!erSysadm()){ message('Bare SysAdm kan lagre bedrift.', true); return; }
     var p=payload(), id=val('redigerHandKundeId');
@@ -116,10 +150,17 @@
     if(!p.epost){ message('Skriv e-post.', true); return; }
     setVal('nyHandKundeLinknavn', p.linknavn); setVal('nyHandKundeLink', link(p.linknavn));
     try{
+      var rows=window.handAdminKunder || window.handFirmaRows || [];
+      var current=rows.find(function(x){ return txt(x.id)===txt(id); }) || null;
+      var gammelEpost=current ? low(firmaEpost(current)) : '';
+      if(id && gammelEpost !== p.epost){
+        message('Oppdaterer innlogging/Auth...');
+        await synkFirmaEpostTilAuth(id,gammelEpost,p.epost);
+      }
       message(id ? 'Lagrer bedrift...' : 'Oppretter bedrift...');
       var saved=await adaptiveSave(id,p);
       setVal('redigerHandKundeId', saved.id || id || '');
-      message('Bedrift lagret i hand_firma. Innlogging/Auth er ikke endret.');
+      message(id && gammelEpost !== p.epost ? 'Bedrift og Auth-e-post er oppdatert.' : 'Bedrift lagret i hand_firma.');
       await lastKundeliste();
     }catch(e){ console.error(e); message('Feil ved lagring: '+(e.message || e), true); }
   }

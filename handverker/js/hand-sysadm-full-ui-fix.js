@@ -78,6 +78,65 @@
     throw last || new Error('Kunne ikke opprette '+table);
   }
 
+  async function hentFriskAuthSession(c){
+    if(!c || !c.auth) throw new Error('Supabase Auth-klient er ikke tilgjengelig.');
+    var sr=await c.auth.getSession();
+    var session=sr && sr.data && sr.data.session;
+    if(sr && sr.error) throw sr.error;
+
+    // Oppdater token før Edge-kallet. Dette retter 401 etter lang lokal økt
+    // eller etter bytte mellom Supabase-prosjekter.
+    try{
+      var now=Math.floor(Date.now()/1000);
+      if(!session || !session.access_token || !session.expires_at || Number(session.expires_at) < now + 120){
+        var rr=await c.auth.refreshSession();
+        if(rr && rr.error) throw rr.error;
+        session=rr && rr.data && rr.data.session;
+      }
+    }catch(refreshError){
+      throw new Error('Innloggingen kunne ikke fornyes. Logg ut og inn igjen. '+(refreshError && refreshError.message || refreshError));
+    }
+    if(!session || !session.access_token) throw new Error('Ingen gyldig innlogging. Logg ut og inn igjen.');
+    return session;
+  }
+
+  async function syncFirmaAuthEpost(firmaId, gammelEpost, nyEpost){
+    gammelEpost=n(gammelEpost); nyEpost=n(nyEpost);
+    if(!firmaId || !nyEpost || gammelEpost===nyEpost) return { skipped:true };
+    var c=client();
+    if(!c) throw new Error('Supabase-klienten er ikke tilgjengelig.');
+    msg('Fornyer innlogging og oppdaterer e-post i Supabase Auth...');
+
+    var session=await hentFriskAuthSession(c);
+    var payload={ firma_id:firmaId, old_email:gammelEpost, new_email:nyEpost };
+    var base=s((c && c.supabaseUrl) || window.SUPABASE_URL || (window.APP_CONFIG && window.APP_CONFIG.SUPABASE_URL)).replace(/\/$/,'');
+    if(!base) throw new Error('Fant ikke SUPABASE_URL i appen.');
+
+    // Direkte kall med eksplisitt, ny access token. Dette unngår at functions.invoke
+    // bruker en gammel Authorization-header fra en tidligere lokal sesjon.
+    var response=await fetch(base+'/functions/v1/endrehandepost', {
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':'Bearer '+session.access_token
+      },
+      body:JSON.stringify(payload)
+    });
+    var data=null;
+    try{ data=await response.json(); }catch(_){ data=null; }
+
+    if(response.status===401){
+      throw new Error('Edge Function avviste innloggingen (401). Logg helt ut, last siden på nytt og logg inn i samme Supabase-prosjekt som Edge Function. '+(data && (data.details || data.error) || ''));
+    }
+    if(!response.ok){
+      throw new Error('Edge Function endrehandepost feilet (HTTP '+response.status+'): '+(data && (data.error || data.details || data.message) || 'ukjent feil'));
+    }
+    if(!data || data.ok!==true || data.authUpdated!==true){
+      throw new Error('Auth ble ikke oppdatert: '+(data && (data.error || data.details || data.message) || 'ukjent svar fra Edge Function'));
+    }
+    return data;
+  }
+
   async function syncAdminEpost(firmaId, navn, gammelEpost, nyEpost){
     var c=client(); if(!c || !firmaId || !nyEpost) return;
     var baseAnsatt={ firma_id:firmaId, navn:navn || nyEpost, epost:nyEpost, rolle:'admin', aktiv:true, er_admin:true };
@@ -153,10 +212,11 @@
       var p=payload(); if(!p.navn) throw new Error('Skriv firmanavn.'); if(!p.epost) throw new Error('Skriv e-post.');
       setVal('nyHandKundeLinknavn',p.linknavn); setVal('nyHandKundeLink',kundelink(p.linknavn));
       var old=($('nyHandKundeEpost') && $('nyHandKundeEpost').dataset.gammelEpost) || '';
+      if(n(old)!==n(p.epost)) await syncFirmaAuthEpost(id, old, p.epost);
       await adaptiveUpdate('hand_firma', id, p);
       await syncAdminEpost(id, p.navn, old, p.epost);
       if($('nyHandKundeEpost')) $('nyHandKundeEpost').dataset.gammelEpost = p.epost;
-      msg('Bedrift oppdatert. E-post er lagret i hand_firma og synket til adminradene.');
+      msg(n(old)!==n(p.epost) ? 'Bedrift, adminrader og Supabase Auth er oppdatert.' : 'Bedrift oppdatert.');
       await window.handLastKundeliste();
     }catch(e){ msg('Feil: '+(e.message||e), true); }
   };
