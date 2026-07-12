@@ -68,6 +68,16 @@
     if (!email && !(user && user.id)) return { firmaIder: [], firmaId: '', rolle: '', isAdmin: false, isSysadmin: false, email: email, melding: 'Fant ikke innlogget e-post. Logg ut og inn igjen.' };
 
     var kandidater = [];
+    var erGlobalSysadmin = false;
+
+    // Global sysadmin kommer fra public.hand_sysadm, ikke fra firmarollen.
+    // En sysadmin kan samtidig ha rollen "eier" i hand_firma_bruker.
+    if (email) {
+      var sysr = await selectRows('hand_sysadm', 'id,epost,aktiv', function (q) {
+        return q.ilike('epost', email).eq('aktiv', true).limit(1);
+      });
+      erGlobalSysadmin = !sysr.error && sysr.data.length > 0;
+    }
 
     async function hentFraFirmaBrukere(tabell) {
       var rows = [];
@@ -126,8 +136,8 @@
     var firmaIder = kandidater.map(function (r) { return s(r.firma_id); }).filter(Boolean);
     firmaIder = firmaIder.filter(function (v, i, arr) { return arr.indexOf(v) === i; });
     var rolle = low(valgt && valgt.rolle);
-    var sys = isSysRolle(rolle);
-    var admin = !!(valgt && (valgt.eier || isAdminRolle(rolle) || valgt.er_admin));
+    var sys = erGlobalSysadmin || isSysRolle(rolle);
+    var admin = sys || !!(valgt && (valgt.eier || isAdminRolle(rolle) || valgt.er_admin));
     var firmaId = s(valgt && valgt.firma_id) || firmaIder[0] || '';
 
     if (firmaId) {
@@ -159,7 +169,7 @@
       isAdmin: admin,
       isSysadmin: sys,
       email: email,
-      melding: firmaIder.length ? '' : ('Fant ikke firma for ' + email + '. Sjekk hand_firma_bruker eller hand_ansatt.')
+      melding: (sys || firmaIder.length) ? '' : ('Fant ikke firma for ' + email + '. Sjekk hand_firma_bruker eller hand_ansatt.')
     };
   }
 
@@ -226,6 +236,7 @@
         return r;
       }
 
+      msg('Henter kunder...');
       var kr = await hentKunderMedFallback();
       if (kr.error) { msg('Feil ved henting av kunder: ' + kr.error.message); kunder = []; prosjekter = []; window.kunder = kunder; window.prosjekter = prosjekter; visKunder(); return []; }
       kunder = Array.isArray(kr.data) ? kr.data : [];
@@ -244,7 +255,7 @@
       visKunder();
       fyllKundeDropdown();
       fyllFakturaKundeDropdown();
-      msg(kunder.length ? '' : 'Ingen kunder funnet for dette firmaet.');
+      msg(kunder.length ? '' : (cx.isSysadmin ? 'Ingen kunder ble returnert. Kontroller aktiv innlogging/RLS.' : 'Ingen kunder funnet for dette firmaet.'));
       return kunder;
     } catch (e) {
       console.error('lastKunder feilet:', e);

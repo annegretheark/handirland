@@ -3192,66 +3192,76 @@ window.kobleBilLagerListeKnappRobust = kobleBilLagerListeKnappRobust;
     return names.length ? names.join(", ") : "Ikke tildelt";
   }
 
+  let visibleCarRenderPromise = null;
+  let visibleCarRenderRequested = false;
+  let visibleCarLastHtml = "";
+
   async function renderVisibleCarList() {
-    const box = ensureBox();
-    box.innerHTML = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Min bil</h3><p>Laster biler...</p></div>';
-
-    const { cars, employees } = await loadCarsAndEmployees();
-    const activeId = el("bilLagerBilValg")?.value || localStorage.getItem("aktivBilId") || window.aktivBilId || "";
-
-    // Vanlig bruker skal ikke se hele bilregisteret.
-    // Admin beholder full liste. Vanlig bruker ser egen tildelte bil + valgt bil hvis han må bytte.
-    const vanligBrukerBilIds = new Set();
-    const erAdminListe = window.erAdmin === true && localStorage.getItem("rilAdminModus") === "ja";
-    if (!erAdminListe) {
-      const epost = String(window.innloggetEpost || window.handInnloggetEpost || localStorage.getItem("handInnloggetEpost") || localStorage.getItem("innloggetEpost") || "").toLowerCase();
-      const ansattId = String(window.innloggetAnsattId || localStorage.getItem("innloggetAnsattId") || "");
-      (employees || []).forEach(a => {
-        const aId = String(a?.id || "");
-        const aEpost = String(a?.epost || a?.email || "").toLowerCase();
-        const tilhorerBruker = (ansattId && aId === ansattId) || (epost && aEpost === epost);
-        if (tilhorerBruker && a?.standard_bil_id) vanligBrukerBilIds.add(String(a.standard_bil_id));
-      });
-      if (activeId) vanligBrukerBilIds.add(String(activeId));
+    // Samle samtidige kall. Tidligere kunne DOMContentLoaded, load, navigasjon og
+    // lastBilerOgBilLager starte 6-7 renderinger av samme boks.
+    if (visibleCarRenderPromise) {
+      visibleCarRenderRequested = true;
+      return visibleCarRenderPromise;
     }
 
-    const visibleCars = erAdminListe ? cars : cars.filter(car => vanligBrukerBilIds.has(String(car.id)));
+    visibleCarRenderPromise = (async function () {
+      const box = ensureBox();
+      if (!box.dataset.rilHasRendered) {
+        box.innerHTML = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Min bil</h3><p>Laster biler...</p></div>';
+      }
 
+      const { cars, employees } = await loadCarsAndEmployees();
+      const activeId = el("bilLagerBilValg")?.value || localStorage.getItem("aktivBilId") || window.aktivBilId || "";
+      const vanligBrukerBilIds = new Set();
+      const erAdminListe = window.erAdmin === true && localStorage.getItem("rilAdminModus") === "ja";
+      if (!erAdminListe) {
+        const epost = String(window.innloggetEpost || window.handInnloggetEpost || localStorage.getItem("handInnloggetEpost") || localStorage.getItem("innloggetEpost") || "").toLowerCase();
+        const ansattId = String(window.innloggetAnsattId || localStorage.getItem("innloggetAnsattId") || "");
+        (employees || []).forEach(a => {
+          const aId = String(a?.id || "");
+          const aEpost = String(a?.epost || a?.email || "").toLowerCase();
+          const tilhorerBruker = (ansattId && aId === ansattId) || (epost && aEpost === epost);
+          if (tilhorerBruker && a?.standard_bil_id) vanligBrukerBilIds.add(String(a.standard_bil_id));
+        });
+        if (activeId) vanligBrukerBilIds.add(String(activeId));
+      }
 
-    if (!cars.length) {
-      box.innerHTML = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Min bil</h3><p>Ingen biler funnet. Dropdownen er også tom.</p></div>';
-      return;
-    }
+      const visibleCars = erAdminListe ? cars : cars.filter(car => vanligBrukerBilIds.has(String(car.id)));
+      let html;
+      if (!cars.length) {
+        html = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Min bil</h3><p>Ingen biler funnet. Dropdownen er også tom.</p></div>';
+      } else if (!erAdminListe && !visibleCars.length) {
+        html = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Min bil</h3><p>Du har ikke fått tildelt standardbil ennå. Velg bil under <strong>Bil som skal fylles</strong> hvis du må fylle en bil.</p></div>';
+      } else {
+        html = `
+          <div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px; overflow-x:auto;">
+            <h3 style="margin-top:0;">${erAdminListe ? "Eksisterende biler og tildelt ansatt" : "Min bil"}</h3>
+            <p class="info">${erAdminListe ? "Klikk på en bil for å se varer på bilen." : "Dette er bilen som er valgt for deg. Du kan bytte bil i feltet under hvis du må."}</p>
+            <table class="bil-tabell" style="width:100%; border-collapse:collapse;">
+              <thead><tr><th style="text-align:left; padding:6px;">Bil</th><th style="text-align:left; padding:6px;">Regnr</th><th style="text-align:left; padding:6px;">Tildelt ansatt</th></tr></thead>
+              <tbody>${visibleCars.map(car => {
+                const selected = String(car.id) === String(activeId);
+                return `<tr class="ril-synlig-bilrad" data-bil-id="${esc(car.id)}" style="cursor:pointer;${selected ? 'background:rgba(34,197,94,.14); outline:2px solid rgba(34,197,94,.6);' : ''}"><td style="padding:8px; border-top:1px solid rgba(255,255,255,.12); font-weight:bold;">${esc(car.navn || "Bil")}</td><td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(car.regnr || "")}</td><td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(employeeForCar(employees, car.id))}</td></tr>`;
+              }).join("")}</tbody>
+            </table>
+          </div>`;
+      }
 
-    if (!erAdminListe && !visibleCars.length) {
-      box.innerHTML = '<div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px;"><h3 style="margin-top:0;">Min bil</h3><p>Du har ikke fått tildelt standardbil ennå. Velg bil under <strong>Bil som skal fylles</strong> hvis du må fylle en bil.</p></div>';
-      return;
-    }
+      // Ikke erstatt DOM når innholdet er identisk. Det er selve blink-fiksen.
+      if (html !== visibleCarLastHtml && box.innerHTML !== html) {
+        box.innerHTML = html;
+        visibleCarLastHtml = html;
+        box.dataset.rilHasRendered = "1";
+      }
+    })().finally(function () {
+      visibleCarRenderPromise = null;
+      if (visibleCarRenderRequested) {
+        visibleCarRenderRequested = false;
+        window.setTimeout(renderVisibleCarList, 50);
+      }
+    });
 
-    box.innerHTML = `
-      <div style="margin:16px 0 18px 0; padding:12px; border:1px solid rgba(255,255,255,.18); border-radius:8px; overflow-x:auto;">
-        <h3 style="margin-top:0;">${erAdminListe ? "Eksisterende biler og tildelt ansatt" : "Min bil"}</h3>
-        <p class="info">${erAdminListe ? "Klikk på en bil for å se varer på bilen." : "Dette er bilen som er valgt for deg. Du kan bytte bil i feltet under hvis du må."}</p>
-        <table class="bil-tabell" style="width:100%; border-collapse:collapse;">
-          <thead>
-            <tr>
-              <th style="text-align:left; padding:6px;">Bil</th>
-              <th style="text-align:left; padding:6px;">Regnr</th>
-              <th style="text-align:left; padding:6px;">Tildelt ansatt</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${visibleCars.map(car => {
-              const selected = String(car.id) === String(activeId);
-              return `<tr class="ril-synlig-bilrad" data-bil-id="${esc(car.id)}" style="cursor:pointer;${selected ? 'background:rgba(34,197,94,.14); outline:2px solid rgba(34,197,94,.6);' : ''}">
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12); font-weight:bold;">${esc(car.navn || "Bil")}</td>
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(car.regnr || "")}</td>
-                <td style="padding:8px; border-top:1px solid rgba(255,255,255,.12);">${esc(employeeForCar(employees, car.id))}</td>
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>`;
+    return visibleCarRenderPromise;
   }
 
   function selectCar(carId) {
@@ -3290,8 +3300,7 @@ window.kobleBilLagerListeKnappRobust = kobleBilLagerListeKnappRobust;
   if (typeof oldLast === "function" && !oldLast.rilVisibleCarListWrapped) {
     window.lastBilerOgBilLager = async function () {
       const result = await oldLast.apply(this, arguments);
-      setTimeout(renderVisibleCarList, 50);
-      setTimeout(renderVisibleCarList, 500);
+      setTimeout(renderVisibleCarList, 80);
       return result;
     };
     window.lastBilerOgBilLager.rilVisibleCarListWrapped = true;
@@ -3301,14 +3310,10 @@ window.kobleBilLagerListeKnappRobust = kobleBilLagerListeKnappRobust;
   window.rilSelectCarFromVisibleList = selectCar;
 
   document.addEventListener("DOMContentLoaded", function () {
-    setTimeout(renderVisibleCarList, 200);
-    setTimeout(renderVisibleCarList, 1000);
-    setTimeout(renderVisibleCarList, 2500);
+    setTimeout(renderVisibleCarList, 250);
   });
   window.addEventListener("load", function () {
-    setTimeout(renderVisibleCarList, 200);
-    setTimeout(renderVisibleCarList, 1000);
-    setTimeout(renderVisibleCarList, 2500);
-    setTimeout(renderVisibleCarList, 5000);
+    // Én reservekjøring er nok. Innholdssignatur hindrer unødvendig DOM-bytte.
+    setTimeout(renderVisibleCarList, 700);
   });
 })();

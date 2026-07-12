@@ -254,16 +254,16 @@
 
 
 
-<script charset="UTF-8" async src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script charset="UTF-8" src="js/core/config.js?v=20260711-login-unblock"></script>
-<script charset="UTF-8" src="js/hand-login-fixed.js?v=20260711-login-earliest"></script>
+  <script charset="UTF-8" src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script charset="UTF-8" src="js/core/config.js?v=20260620-adminfix"></script>
 <script charset="UTF-8" src="js/core/state.js?v=999"></script>
 <script charset="UTF-8" src="js/core/moduler.js?v=7060"></script>
 <script charset="UTF-8" src="js/hand-role-core.js?v=20260706-email-authfix"></script>
-<script charset="UTF-8" src="js/hand-navigation.js?v=20260711-login-no-bounce"></script>
-<script charset="UTF-8" src="js/hand-auth.js?v=20260711-login-deepfix"></script>
+<script charset="UTF-8" src="js/hand-navigation.js?v=20260712-minbil-single-render"></script>
+<script charset="UTF-8" src="js/hand-auth.js?v=20260706-sysadm-lock2"></script>
+<script charset="UTF-8" src="js/hand-login-delegert-fix.js?v=20260709-login-only"></script>
 <script charset="UTF-8" src="js/hand-sysadm-authority.js?v=20260701-structured"></script>
-<script charset="UTF-8" src="js/hand-kunder.js?v=7089"></script>
+<script charset="UTF-8" src="js/hand-kunder.js?v=7090-sysadm-db"></script>
 <script charset="UTF-8" src="js/hand-prosjekter.js?v=5003"></script>
 <script charset="UTF-8" src="js/hand-ansatte.js?v=20260706-authlocalfix3"></script>
 <script charset="UTF-8" src="js/core/brevhode.js?v=5003"></script>
@@ -278,20 +278,20 @@
 <script charset="UTF-8" src="js/hand-faktura.js?v=20260623-auth-no-admin-blink"></script>
 <script charset="UTF-8" src="js/hand-okonomi.js?v=20260623-auth-no-admin-blink"></script>
 <script charset="UTF-8" src="js/hand-faktura-valg.js?v=5003"></script>
-<script charset="UTF-8" src="js/hand-backup.js?v=5003"></script>
+<script charset="UTF-8" src="js/hand-backup.js?v=6002"></script>
 <script charset="UTF-8" src="js/hand-lonn.js?v=7100"></script>
 <script charset="UTF-8" src="js/hand-fravaer.js?v=7090"></script>
 <script charset="UTF-8" src="js/hand-tilbud.js?v=1"></script>
 <script charset="UTF-8" src="js/hand-tester.js?v=5004"></script>
-<script charset="UTF-8" src="js/hand-app.js?v=20260711-login-reload-clear"></script>
+<script charset="UTF-8" src="js/hand-app.js?v=20260623-auth-no-admin-blink"></script>
 <script charset="UTF-8" src="js/hand-systemadmin.js?v=20260706-greknuts-table-noblink"></script>
 <script charset="UTF-8" src="js/hand-moduler-sysadmin.js?v=20260625-v13-redigerfirma"></script>
 <script charset="UTF-8" src="js/hand-varer.js?v=7076"></script>
-<script charset="UTF-8" src="js/hand-biler.js?v=7087"></script>
+<script charset="UTF-8" src="js/hand-biler.js?v=20260712-minbil-single-render"></script>
 <script charset="UTF-8" src="js/hand-lager-patch.js?v=7300"></script>
 <script charset="UTF-8" src="js/hand-jobber-rolle.js?v=7068"></script>
-<script charset="UTF-8" src="js/hand-bruker-billager.js?v=20260705-no-unknown-db-fields"></script>
-<script charset="UTF-8" src="js/hand-ui.js?v=20260711-login-unblock"></script>
+<script charset="UTF-8" src="js/hand-bruker-billager.js?v=20260712-minbil-single-render"></script>
+<script charset="UTF-8" src="js/hand-ui.js?v=20260706-sysadm-lock2"></script>
 <script charset="UTF-8" src="js/hand-sysadm-full-ui-fix.js?v=20260706-fullsysadm"></script>
 
 <script charset="UTF-8" src="js/hand-admin-vanlig-fix.js?v=20260621-vanligadmin"></script>
@@ -731,15 +731,34 @@
         return '<div style="margin:8px 0;padding:10px;border:1px solid #854d0e;border-radius:10px;background:#422006;color:#fde68a"><strong>Rest for '+esc(f.bil_navn||f.bil_id||'bil')+'</strong><div style="margin-top:8px;display:grid;gap:6px">'+rs.map(function(r){return '<div>'+esc(lineName(r))+' - rest '+restAmount(r)+'</div>';}).join('')+'</div></div>';
       }
       function varerPaBilHtml(groups){
-        /* PROD 7089: Ikke bruk <details> her. Native details + globale bil-click-handlere ga blink/kollaps.
-           Visningen er nå statisk og stabil: ingen klikk, ingen re-render, ingen blinking. */
-        if(!groups.length) return '<div id="rilVarerPaBilStabil" style="margin-top:12px;padding:10px;border:1px solid #166534;border-radius:10px;background:#052e16"><div style="font-weight:800">Varer på bil</div><div style="margin-top:8px;color:#cbd5e1">Ingen varer lagt på bil ennå.</div></div>';
-        return '<div id="rilVarerPaBilStabil" style="margin-top:12px;padding:10px;border:1px solid #166534;border-radius:10px;background:#052e16"><div style="font-weight:800">Varer på bil</div><div style="margin-top:10px;display:grid;gap:8px">'+groups.map(function(lines){ var f=lines[0]||{}; return '<div style="padding:8px;border:1px solid #14532d;border-radius:8px;background:#042f1a"><strong>'+esc(f.bil_navn||f.bil_id||'Bil')+' - '+esc(s(f.lagt_pa_bil_at||f.ansatt_godkjent_at||f.bekreftet_at||f.created_at).slice(0,19))+'</strong><div style="margin-top:6px;display:grid;gap:4px">'+lines.map(function(r){return '<div>'+esc(lineName(r))+' - på bil '+confirmedAmount(r)+'</div>';}).join('')+'</div></div>'; }).join('')+'</div></div>';
+        /* Ferdige bestillinger skjules bak en vanlig knapp. Vi unngår <details>, siden globale
+           klikkhandlere tidligere kunne gi blinking/kollaps. Åpen/lukket tilstand bevares ved polling. */
+        if(!groups.length) return '';
+        var open=false;
+        try{ open=localStorage.getItem('rilVarerPaBilOpen')==='1'; }catch(_e){}
+        var count=groups.length;
+        var label=(open?'Skjul':'Vis')+' varer lagt på bil ('+count+')';
+        return '<div id="rilVarerPaBilStabil" style="margin-top:12px">'
+          +'<button type="button" id="rilToggleVarerPaBil" aria-expanded="'+(open?'true':'false')+'" style="width:100%;text-align:left;padding:11px 14px;border:1px solid #166534;border-radius:10px;background:#052e16;color:#dcfce7;font-weight:800;cursor:pointer">'+label+'</button>'
+          +'<div id="rilVarerPaBilListe" style="'+(open?'':'display:none;')+'margin-top:8px;padding:10px;border:1px solid #166534;border-radius:10px;background:#052e16"><div style="display:grid;gap:8px">'
+          +groups.map(function(lines){ var f=lines[0]||{}; return '<div style="padding:8px;border:1px solid #14532d;border-radius:8px;background:#042f1a"><strong>'+esc(f.bil_navn||f.bil_id||'Bil')+' - '+esc(s(f.lagt_pa_bil_at||f.ansatt_godkjent_at||f.bekreftet_at||f.created_at).slice(0,19))+'</strong><div style="margin-top:6px;display:grid;gap:4px">'+lines.map(function(r){return '<div>'+esc(lineName(r))+' - på bil '+confirmedAmount(r)+'</div>';}).join('')+'</div></div>'; }).join('')
+          +'</div></div></div>';
       }
       box.innerHTML='<h3 style="margin:0 0 10px 0;color:#bbf7d0">Bekreftet bestilling fra admin</h3>'+(pending.length?'<button type="button" id="rilGodkjennAllePaBil" onclick="return window.rilAnsattLeggAllePaBilKnapp(event)" style="margin:0 0 12px 0;background:#22c55e;color:white;border:0;border-radius:8px;padding:11px 15px;font-weight:800">Bekreft alle og legg på bil</button>'+pending.map(function(g){return groupHtml(g,true);}).join(''):'<div style="color:#cbd5e1">Ingen nye bekreftede bestillinger å legge på bil.</div>')+(restGroups.length?'<h4 style="margin:14px 0 6px 0;color:#fde68a">Rest</h4>'+restGroups.map(restHtml).join(''):'')+varerPaBilHtml(done);
       if(host.id==='appSide' || host===document.body) host.prepend(box); else host.parentNode ? host.parentNode.insertBefore(box, host) : host.prepend(box);
       var alleBtn=box.querySelector('#rilGodkjennAllePaBil'); if(alleBtn) alleBtn.addEventListener('click', ansattGodkjennAlleOgLeggPaBil, true);
       box.querySelectorAll('.ril-ansatt-legg-pa-bil').forEach(function(b){ b.addEventListener('click', ansattGodkjennOgLeggPaBil, true); });
+      var varerToggle=box.querySelector('#rilToggleVarerPaBil');
+      if(varerToggle) varerToggle.addEventListener('click', function(e){
+        e.preventDefault(); e.stopPropagation();
+        var liste=box.querySelector('#rilVarerPaBilListe'); if(!liste) return false;
+        var open=liste.style.display==='none';
+        liste.style.display=open?'block':'none';
+        varerToggle.setAttribute('aria-expanded', open?'true':'false');
+        varerToggle.textContent=(open?'Skjul':'Vis')+' varer lagt på bil ('+done.length+')';
+        try{ localStorage.setItem('rilVarerPaBilOpen', open?'1':'0'); }catch(_e){}
+        return false;
+      }, true);
     }catch(e){ console.warn('Kunne ikke vise ansattbekreftelser:', e); }
   }
 
@@ -772,8 +791,59 @@
     var all=e.target&&e.target.closest&&e.target.closest('#rilGodkjennAllePaBil');
     if(all) return ansattGodkjennAlleOgLeggPaBil(e);
   }, true);
-  document.addEventListener('DOMContentLoaded', function(){ patchButtons(); setTimeout(patchButtons,150); setTimeout(patchButtons,800); setTimeout(visAnsattBekreftelser,2500); });
-  document.addEventListener('handPartialerLastet', function(){ setTimeout(patchButtons,50); setTimeout(patchButtons,600); setTimeout(visAnsattBekreftelser,1200); });
+  document.addEventListener('DOMContentLoaded', function(){ patchButtons(); setTimeout(patchButtons,150); setTimeout(patchButtons,800); setTimeout(visAnsattBekreftelser,2500); startAnsattBestillingWatch(); });
+  document.addEventListener('handPartialerLastet', function(){ setTimeout(patchButtons,50); setTimeout(patchButtons,600); setTimeout(visAnsattBekreftelser,1200); startAnsattBestillingWatch(); });
+
+  /* 2026-07-12: Oppdater ansattvisningen når admin godkjenner fra en annen enhet.
+     Realtime brukes når det er tilgjengelig. Polling er reserve dersom Realtime/RLS
+     ikke sender hendelsen til klienten. */
+  var rilBestillingChannel = null;
+  var rilBestillingPoll = null;
+  var rilBestillingRefreshBusy = false;
+
+  function ansattBilsideErAktiv(){
+    var adminSide = $('bilBestillingerSide') || $('adminBilBestillinger') || $('adminBilBestillingerPanel');
+    if(adminSide && !adminSide.hidden && adminSide.style.display !== 'none') return false;
+    var side = $('bilerSide');
+    if(side){
+      var cs = window.getComputedStyle ? getComputedStyle(side) : null;
+      if(!side.hidden && (!cs || (cs.display !== 'none' && cs.visibility !== 'hidden'))) return true;
+    }
+    var bilfelt = $('bilLagerBilValg') || $('bilLagerFyllListe');
+    if(!bilfelt) return false;
+    var cs2 = window.getComputedStyle ? getComputedStyle(bilfelt) : null;
+    return !cs2 || (cs2.display !== 'none' && cs2.visibility !== 'hidden');
+  }
+
+  async function refreshAnsattBestillingSvar(){
+    if(rilBestillingRefreshBusy || !ansattBilsideErAktiv()) return;
+    rilBestillingRefreshBusy = true;
+    try { await visAnsattBekreftelser(); }
+    catch(e){ console.warn('Kunne ikke oppdatere bestillingssvar:', e); }
+    finally { rilBestillingRefreshBusy = false; }
+  }
+
+  function startAnsattBestillingWatch(){
+    if(!rilBestillingPoll){
+      rilBestillingPoll = window.setInterval(refreshAnsattBestillingSvar, 8000);
+    }
+    var c = client();
+    if(rilBestillingChannel || !c || typeof c.channel !== 'function') return;
+    try{
+      rilBestillingChannel = c.channel('hand-bil-bestilling-ansatt-' + Math.random().toString(36).slice(2))
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'hand_bil_bestilling' }, function(){
+          window.setTimeout(refreshAnsattBestillingSvar, 250);
+        })
+        .subscribe();
+    }catch(e){
+      rilBestillingChannel = null;
+      console.warn('Realtime for bilbestilling kunne ikke startes; polling brukes:', e);
+    }
+  }
+
+  document.addEventListener('visibilitychange', function(){
+    if(!document.hidden) window.setTimeout(refreshAnsattBestillingSvar, 150);
+  });
 })();
 </script>
 
@@ -1018,18 +1088,6 @@
     var app = el('appSide');
     var html = document.documentElement;
 
-    if(window.handLoginInProgress) return;
-    if(window.handLoginSessionConfirmed && app){
-      html.classList.remove('hand-role-locking');
-      html.classList.add('ril-role-ready','hand-role-ready','ril-auth-ready');
-      if(login) hide(login);
-      app.classList.remove('ril-starter','skjult','hidden');
-      app.hidden = false;
-      app.style.display = '';
-      app.style.visibility = 'visible';
-      return;
-    }
-
     /* Hvis appen er åpnet, men rolle-lås gjør skjermen sort for vanlig bruker */
     if(app && app.style.display !== 'none' && !login?.offsetParent){
       html.classList.remove('hand-role-locking');
@@ -1093,6 +1151,9 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
-<script charset="UTF-8" src="js/hand-biometri-autoavlogging.js?v=20260711-login-idle-after-auth"></script>
+<script charset="UTF-8" src="js/hand-login-bil-direct-fix.js?v=20260709-realfix"></script>
+<script charset="UTF-8" src="js/hand-login-safe-final.js?v=20260709-real-login-final"></script>
+<script charset="UTF-8" src="js/hand-biometri-autoavlogging.js?v=20260710-1"></script>
+<script charset="UTF-8" src="js/hand-strict-admin-access.js?v=20260712-1"></script>
 </body>
 </html>

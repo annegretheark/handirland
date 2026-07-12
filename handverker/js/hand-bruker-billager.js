@@ -224,10 +224,8 @@
     begrensBilLagerForVanligBruker();
   }
   window.addEventListener("load", function () {
-    setTimeout(begrensBilLagerForVanligBruker, 100);
-    setTimeout(begrensBilLagerForVanligBruker, 700);
-    setTimeout(begrensBilLagerForVanligBruker, 1500);
-    setTimeout(begrensBilLagerForVanligBruker, 2500);
+    // Kjør bare én gang. Fire tidsstyrte kjøringer tegnet Min bil på nytt og ga blinking.
+    setTimeout(begrensBilLagerForVanligBruker, 120);
   });
 })();
 

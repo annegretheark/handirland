@@ -1,9 +1,0 @@
-FIKS: Bare én faktura ble opprettet/vist
-
-Edge Function er endret slik at feil for ett firma ikke stopper fakturering for alle andre firma.
-Systemadministrasjonen viser nå også antall firmafeil og de første feilmeldingene.
-
-Deploy på nytt:
-  supabase functions deploy daglig-hand-appfaktura
-
-Deretter trykk "Kjør fakturering nå" og så "Oppdater fakturaoversikt".

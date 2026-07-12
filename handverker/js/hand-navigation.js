@@ -243,7 +243,7 @@
   function visTimerSide() { oppdaterAdminVisning(); showOnly('timerSide','Timeregistrering'); safeCallLater('reparerBilvalg',20); if (erAdmin()) { show($('adminAnsattRad')); safeCallLater('fyllAdminAnsattValg',30); } else hide($('adminAnsattRad')); }
   function visJobberSide() { oppdaterAdminVisning(); showOnly('jobberSide','Jobber'); safeCallLater('lastJobber',20); }
   function visFravaerSide() { oppdaterAdminVisning(); showOnly('fravaerSide','Fravær / Flexi'); safeCallLater('lastFravaerFlexi',20); }
-  function visBilerSide(title) { oppdaterAdminVisning(); showOnly('bilerSide', title || (erAdmin() ? 'Biler / bil-lager' : 'Min bil / fyll lager')); safeCallLater('lastBiler',20); safeCallLater('lastBilLager',40); safeCallLater('lastBilerOgBilLager',60); safeCallLater('reparerBilvalg',80); safeCallLater('fyllBilvalgTrygt',100); safeCallLater('begrensBilLagerForVanligBruker',120); }
+  function visBilerSide(title) { oppdaterAdminVisning(); showOnly('bilerSide', title || (erAdmin() ? 'Biler / bil-lager' : 'Min bil / fyll lager')); safeCallLater('lastBilerOgBilLager',20); safeCallLater('reparerBilvalg',80); safeCallLater('fyllBilvalgTrygt',100); safeCallLater('begrensBilLagerForVanligBruker',140); }
 
   function visKundeSide() { if (!krevAdmin('Du har ikke tilgang til kunderegister.')) return; showOnly('kundeSide','Kunder'); safeCallLater('lastKunder',20); safeCallLater('tegnKunder',40); safeCallLater('tegnKundeListe',60); }
   function visTilbudSide() { if (!krevAdmin('Du har ikke tilgang til tilbud.')) return; showOnly('tilbudSide','Tilbud'); safeCallLater('fyllTilbudKundeDropdown',20); safeCallLater('lastTilbud',40); }

@@ -576,34 +576,45 @@ async function hentFirmaIdForAnsattTilgang() {
 }
 
 async function lastAnsatte() {
+  const ctx = typeof window.handGetUserContext === "function"
+    ? await window.handGetUserContext(true)
+    : null;
+
   let query = supabaseClient
     .from("hand_ansatt")
     .select("*")
     .order("navn");
 
-  const firmaId = await hentFirmaIdForAnsattTilgang();
-  if (window.erAdmin === true && window.erSystemadmin !== true && firmaId) {
-    query = query.eq("firma_id", firmaId);
-  }
+  const firmaId = (ctx && ctx.firmaId) || await hentFirmaIdForAnsattTilgang();
+  const erSysadmin = !!(ctx && ctx.isSysadmin);
+  if (!erSysadmin && firmaId) query = query.eq("firma_id", firmaId);
 
   const { data, error } = await query;
 
   if (error) {
     console.error("Feil ved henting av ansatte:", error);
     settAnsattMelding("Feil ved henting av ansatte: " + error.message);
+    ansatte = [];
+    window.ansatte = ansatte;
+    visAnsatte();
     return;
   }
 
   ansatte = data || [];
   window.ansatte = ansatte;
+  settAnsattMelding("");
 
-  if (typeof fyllLonnAnsattValg === "function") {
-    fyllLonnAnsattValg(ansatte);
-  }
+  if (typeof fyllLonnAnsattValg === "function") fyllLonnAnsattValg(ansatte);
 
-  await lastBilerForAnsattVisning();
-  if (typeof fyllBilvalg === "function") await fyllBilvalg();
+  // Vis ansatte med en gang. Bilhenting skal aldri kunne skjule ansattlisten.
   visAnsatte();
+  try {
+    await lastBilerForAnsattVisning();
+    if (typeof fyllBilvalg === "function") await fyllBilvalg();
+    visAnsatte();
+  } catch (e) {
+    console.warn("Bilinformasjon kunne ikke lastes, men ansatte beholdes:", e);
+  }
 }
 
 function visAnsatte() {

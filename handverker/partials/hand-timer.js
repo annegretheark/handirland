@@ -2250,8 +2250,8 @@ window.lastOppTimerBildeFraFil = lastOppTimerBildeFraFil;
     const select = $("bilLagerBilValg");
     const aktiv = window.aktivBilId || localStorage.getItem("aktivBilId") || $("bilValg")?.value || "";
     if (select && aktiv && Array.from(select.options || []).some(o => String(o.value) === String(aktiv))) {
+      // Ikke send kunstig change-event her. Den startet en ekstra full rendering.
       select.value = String(aktiv);
-      select.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }
 
@@ -2317,44 +2317,44 @@ window.lastOppTimerBildeFraFil = lastOppTimerBildeFraFil;
     }
   }
 
-  function initBilLagerStabilt() {
-    const fyllPanel = $("fyllBilPanel");
-    if (fyllPanel) fyllPanel.open = true;
+  let minBilLaster = false;
+  let minBilLastet = false;
 
-    const fyllListe = $("bilLagerFyllListe");
-    if (fyllListe) {
-      fyllListe.hidden = false;
-      fyllListe.style.display = "";
-      fyllListe.style.visibility = "visible";
+  async function initBilLagerStabilt() {
+    if (minBilLaster) return;
+    minBilLaster = true;
+    try {
+      const fyllPanel = $("fyllBilPanel");
+      if (fyllPanel) fyllPanel.open = true;
+
+      const fyllListe = $("bilLagerFyllListe");
+      if (fyllListe) {
+        fyllListe.hidden = false;
+        fyllListe.style.display = "";
+        fyllListe.style.visibility = "visible";
+      }
+
+      sikreSendTilAdminKnappSynlig();
+
+      // Kun én samlet datalasting/rendering. Tidligere ble 10+ funksjoner kalt i to bølger.
+      if (typeof window.lastBilerOgBilLager === "function") {
+        await window.lastBilerOgBilLager();
+      } else {
+        if (typeof window.lastBiler === "function") await window.lastBiler();
+        if (typeof window.lastBilLager === "function") await window.lastBilLager();
+      }
+
+      velgAktivBilHvisMulig();
+      if (typeof window.begrensBilLagerForVanligBruker === "function") {
+        window.begrensBilLagerForVanligBruker();
+      }
+      sikreSendTilAdminKnappSynlig();
+      minBilLastet = true;
+    } catch (e) {
+      console.warn("Min bil init feilet:", e);
+    } finally {
+      minBilLaster = false;
     }
-
-    sikreSendTilAdminKnappSynlig();
-
-    [
-      "lastBiler",
-      "lastBilerOgBilLager",
-      "handLastBiler",
-      "fyllAlleBilvalg",
-      "fyllBilvalg",
-      "fyllBilvalgTrygt",
-      "fyllBilLagerVareValg",
-      "lastBilLager",
-      "hentBilLager",
-      "tegnFyllBilListe",
-      "kobleBilLagerBestillingKnappRobust",
-      "kobleBilLagerListeKnappRobust",
-      "hardKobleBilLagerKnapp"
-    ].forEach((fn, i) => kall(fn, i * 40));
-
-    setTimeout(velgAktivBilHvisMulig, 250);
-    setTimeout(function () {
-      kall("lastBilLager", 0);
-      kall("tegnFyllBilListe", 60);
-      kall("kobleBilLagerBestillingKnappRobust", 80);
-      kall("kobleBilLagerListeKnappRobust", 100);
-      setTimeout(sikreSendTilAdminKnappSynlig, 160);
-      setTimeout(sikreSendTilAdminKnappSynlig, 500);
-    }, 450);
   }
 
   function visMinBil(ev) {
@@ -2383,7 +2383,12 @@ window.lastOppTimerBildeFraFil = lastOppTimerBildeFraFil;
     const h2 = side.querySelector("h2");
     if (h2) h2.textContent = "Min bil / lager";
 
-    initBilLagerStabilt();
+    if (!minBilLastet || !side.dataset.minBilKlar) {
+      side.dataset.minBilKlar = "1";
+      initBilLagerStabilt();
+    } else {
+      sikreSendTilAdminKnappSynlig();
+    }
     return false;
   }
 

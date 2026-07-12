@@ -1,118 +1,195 @@
-/* Rett i Lomma - databasebackup for admin og sysadm */
+/* Rett i Lomma - sikker Storage-backup og firma-restore */
 (function(){
   'use strict';
-  const TABLES = [
-    'hand_firma','hand_firma_bruker','hand_ansatt','hand_kunde','hand_bil','hand_bil_lager','hand_vare','hand_time','hand_jobb','hand_prosjekt','hand_tilbud','hand_tilbud_linje','hand_faktura','hand_lagerlogg','hand_backup_arkiv'
-  ];
-  function $(id){ return document.getElementById(id); }
-  function msg(id, tekst, feil){ const e=$(id)||$('backupMelding')||$('sysadmBackupMelding'); if(e){ e.textContent=tekst||''; e.style.color=feil?'#fca5a5':'#86efac'; } if(feil) console.error(tekst); else if(tekst) console.log(tekst); }
-  function email(){ return String(window.innloggetEpost||localStorage.getItem('handInnloggetEpost')||localStorage.getItem('innloggetEpost')||'').toLowerCase(); }
-  function erSysadm(){ return window.erSystemadmin===true || ['sysadm','sysadmin','systemadmin'].includes(String(window.innloggetRolle||localStorage.getItem('handInnloggetRolle')||'').toLowerCase()) || localStorage.getItem('rilSysadminModus')==='ja'; }
-  function aktivFirma(){ return window.aktivFirmaId || localStorage.getItem('aktivFirmaId') || localStorage.getItem('firmaId') || localStorage.getItem('firma_id') || ''; }
-  async function erSysadmDb(){ if(!window.supabaseClient) return false; try{ const r=await supabaseClient.from('hand_sysadm').select('id').ilike('epost', email()).eq('aktiv', true).limit(1); if(!r.error && r.data && r.data.length){ if(window.handSysadmForce) window.handSysadmForce(); return true; } }catch(e){} return erSysadm(); }
-  async function hentFirmaListe(){
-    if(!window.supabaseClient) return [];
-    try{ const r=await supabaseClient.from('hand_firma').select('*').order('navn',{ascending:true}); if(!r.error) return r.data||[]; }catch(e){}
-    return [];
-  }
-  function firmaNavn(f){ return f?.firma_navn || f?.navn || f?.firmanavn || f?.name || f?.epost || f?.id || 'Firma'; }
-  function esc(v){ return String(v ?? '').replace(/[&<>'"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]; }); }
-  function backupDato(x){ return x.opprettet || x.created_at || ''; }
-  function backupType(x){ return x.backup_type || x.type || ''; }
-  function backupAv(x){ return x.opprettet_av || x.created_by || ''; }
-  function backupFirmaNavn(x, firmaMap){
-    if(!x) return 'ALLE FIRMA';
-    if(x.firma_navn) return x.firma_navn;
-    if(x.navn) return x.navn;
-    if(x.firma_id && firmaMap && firmaMap[String(x.firma_id)]) return firmaMap[String(x.firma_id)];
-    if(!x.firma_id) return 'ALLE FIRMA';
-    return String(x.firma_id);
-  }
-  async function fyllSysadmFirmaValg(){
-    const s=$('sysadmBackupFirmaValg'); if(!s) return;
-    const gammel=s.value; s.innerHTML='<option value="__alle__">ALLE FIRMA</option>';
-    (await hentFirmaListe()).forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.textContent=firmaNavn(f); s.appendChild(o); });
-    if(gammel && Array.from(s.options).some(o=>o.value===gammel)) s.value=gammel;
-  }
-  async function selectTableRows(tabell, firmaId){
-    try{
-      if(tabell==='hand_firma'){
-        if(firmaId) return (await supabaseClient.from(tabell).select('*').eq('id', firmaId)).data||[];
-        return (await supabaseClient.from(tabell).select('*')).data||[];
-      }
-      if(tabell==='hand_backup_arkiv') return [];
-      let q=supabaseClient.from(tabell).select('*');
-      if(firmaId) q=q.eq('firma_id', firmaId);
-      const r=await q.limit(5000);
-      if(!r.error) return r.data||[];
-    }catch(e){ console.warn('Backup hoppet over tabell', tabell, e.message||e); }
-    return [];
-  }
-  async function lagBackup(firmaId, type, meldingId){
-    if(!window.supabaseClient) throw new Error('Supabase er ikke lastet.');
-    const sys=await erSysadmDb();
-    if(!sys && !firmaId) throw new Error('Bare sysadm kan ta backup av alle firma.');
-    if(!sys && String(firmaId)!==String(aktivFirma())) throw new Error('Admin kan bare ta backup av eget firma.');
-    const payload={ versjon:'sysadm-2.0', tidspunkt:new Date().toISOString(), firma_id:firmaId||null, tables:{} };
-    for(const t of TABLES){ payload.tables[t]=await selectTableRows(t, firmaId||''); }
-    const firmaRad=(payload.tables.hand_firma||[])[0]||null;
-    const {data,error}=await supabaseClient.from('hand_backup_arkiv').insert([{ firma_id:firmaId||null, firma_navn:firmaId?(firmaNavn(firmaRad)||firmaId):'ALLE FIRMA', backup_type:type||'manuell', opprettet_av:email(), data:payload }]).select('id').single();
-    if(error) throw error;
-    msg(meldingId, 'Backup lagret i databasen.');
-    await lastBackupListe();
-    return data?.id;
-  }
-  async function kjorAdminBackup(){ try{ msg('backupMelding','Tar backup...'); await lagBackup(aktivFirma(),'manuell-admin','backupMelding'); }catch(e){ msg('backupMelding','Backup feilet: '+(e.message||e),true); } }
-  async function kjorSysadmBackup(){ try{ const s=$('sysadmBackupFirmaValg'); const val=s?.value||'__alle__'; msg('sysadmBackupMelding','Tar backup...'); await lagBackup(val==='__alle__'?null:val,'manuell-sysadm','sysadmBackupMelding'); }catch(e){ msg('sysadmBackupMelding','Backup feilet: '+(e.message||e),true); } }
-  async function restoreBackup(id){
-    if(!id) return;
-    if(!confirm('Restore overskriver/legger tilbake data fra backup. Fortsette?')) return;
-    const {data:b,error}=await supabaseClient.from('hand_backup_arkiv').select('*').eq('id',id).single();
-    if(error) { alert('Kunne ikke hente backup: '+error.message); return; }
-    const sys=await erSysadmDb();
-    if(!sys && String(b.firma_id)!==String(aktivFirma())) { alert('Admin kan bare restore eget firma.'); return; }
-    const payload=b.data||{}; const tables=payload.tables||{};
-    const order=['hand_firma','hand_firma_bruker','hand_ansatt','hand_kunde','hand_bil','hand_vare','hand_bil_lager','hand_prosjekt','hand_jobb','hand_time','hand_tilbud','hand_tilbud_linje','hand_faktura','hand_lagerlogg'];
-    for(const t of order){
-      const rows=Array.isArray(tables[t])?tables[t]:[]; if(!rows.length) continue;
-      try{ const r=await supabaseClient.from(t).upsert(rows,{onConflict:'id'}); if(r.error) console.warn('Restore hoppet over',t,r.error.message); }
-      catch(e){ console.warn('Restore hoppet over',t,e.message||e); }
-    }
-    alert('Restore ferdig. Oppdater siden med Ctrl+F5.');
-  }
-  async function lastBackupListe(){
-    if(!window.supabaseClient) return;
-    const sys=await erSysadmDb();
-    let q=supabaseClient.from('hand_backup_arkiv').select('id,firma_id,navn,firma_navn,type,backup_type,created_by,opprettet_av,created_at,opprettet').order('opprettet',{ascending:false}).limit(100);
-    if(!sys) q=q.eq('firma_id', aktivFirma());
-    const r=await q;
-    if(r.error){ msg(sys?'sysadmBackupMelding':'backupMelding','Kunne ikke hente backup-liste: '+r.error.message,true); return; }
+  const $=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const firmaId=()=>String(window.aktivFirmaId||localStorage.getItem('aktivFirmaId')||localStorage.getItem('firmaId')||localStorage.getItem('firma_id')||'');
+  const rolle=()=>String(window.innloggetRolle||localStorage.getItem('handInnloggetRolle')||'').toLowerCase();
+  const erSys=()=>window.erSystemadmin===true||['sysadm','sysadmin','systemadmin'].includes(rolle());
+  let authListenerBound=false;
+  let bindTimer=0;
+  let listeKjorer=false;
 
-    const rows = r.data || [];
-    const firmaMap = {};
-    const ids = Array.from(new Set(rows.map(x=>x && x.firma_id).filter(Boolean)));
-    if(ids.length){
+  function melding(id,text,error){
+    const e=$(id);
+    if(e){
+      e.textContent=text||'';
+      e.style.color=error?'#fca5a5':'#86efac';
+    }
+  }
+
+  async function client(){
+    if(window.supabaseClient?.auth) return window.supabaseClient;
+    if(typeof window.handVentPaSupabaseKlient==='function'){
+      try{ await window.handVentPaSupabaseKlient(); }catch(_){ }
+    }
+    for(let i=0;i<50;i++){
+      if(window.supabaseClient?.auth) return window.supabaseClient;
+      await sleep(100);
+    }
+    throw new Error('Supabase-klienten er ikke klar. Last siden på nytt.');
+  }
+
+  async function token(){
+    const c=await client();
+    // Session gjenopprettes asynkront ved sideinnlasting. Vent i stedet for å feile for tidlig.
+    for(let i=0;i<40;i++){
       try{
-        const fr = await supabaseClient.from('hand_firma').select('id,navn,firma_navn,firmanavn,name').in('id', ids);
-        if(!fr.error){ (fr.data||[]).forEach(f=>{ firmaMap[String(f.id)] = firmaNavn(f); }); }
-      }catch(e){ console.warn('Kunne ikke hente firmanavn til backup-liste', e.message||e); }
+        const r=await c.auth.getSession();
+        const session=r?.data?.session||r?.session||null;
+        if(session?.access_token) return session.access_token;
+      }catch(_){ }
+      await sleep(150);
     }
+    // Forsøk én refresh dersom lagret refresh-token finnes, men session ikke er ferdig restaurert.
+    try{
+      const rr=await c.auth.refreshSession();
+      const refreshed=rr?.data?.session?.access_token||'';
+      if(refreshed) return refreshed;
+    }catch(_){ }
+    throw new Error('Innloggingen er ikke klar. Logg ut og inn igjen dersom feilen fortsetter.');
+  }
 
-    const html='<table class="bil-tabell" style="width:100%;border-collapse:collapse"><thead><tr><th>Dato</th><th>Firma</th><th>Type</th><th>Av</th><th></th></tr></thead><tbody>'+(rows.map(x=>{
-      const d = backupDato(x);
-      const dato = d ? new Date(d).toLocaleString('no-NO') : '';
-      return '<tr><td>'+esc(dato)+'</td><td>'+esc(backupFirmaNavn(x, firmaMap))+'</td><td>'+esc(backupType(x))+'</td><td>'+esc(backupAv(x))+'</td><td><button type="button" class="secondary" data-restore-backup-id="'+esc(x.id)+'">Restore</button></td></tr>';
-    }).join('')||'<tr><td colspan="5">Ingen backup funnet.</td></tr>')+'</tbody></table>';
-    const target=sys?$('sysadmBackupListe'):$('backupListe'); if(target) target.innerHTML=html;
+  async function edge(name,body){
+    const c=await client();
+    const t=await token();
+    const base=String(window.SUPABASE_URL||'').replace(/\/$/,'');
+    if(!base) throw new Error('SUPABASE_URL mangler.');
+    const r=await fetch(base+'/functions/v1/'+name,{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'Authorization':'Bearer '+t,
+        'apikey':String(window.SUPABASE_ANON_KEY||'')
+      },
+      body:JSON.stringify(body||{})
+    });
+    const data=await r.json().catch(()=>({}));
+    if(r.status===401){
+      // Token kan ha rukket å utløpe mellom getSession og fetch. Refresh og prøv én gang til.
+      try{
+        const rr=await c.auth.refreshSession();
+        const fresh=rr?.data?.session?.access_token||'';
+        if(fresh && fresh!==t){
+          const retry=await fetch(base+'/functions/v1/'+name,{
+            method:'POST',
+            headers:{'Content-Type':'application/json','Authorization':'Bearer '+fresh,'apikey':String(window.SUPABASE_ANON_KEY||'')},
+            body:JSON.stringify(body||{})
+          });
+          const retryData=await retry.json().catch(()=>({}));
+          if(!retry.ok||retryData.error) throw new Error(retryData.error||('HTTP '+retry.status));
+          return retryData;
+        }
+      }catch(e){
+        if(e?.message) throw e;
+      }
+    }
+    if(!r.ok||data.error) throw new Error(data.error||('HTTP '+r.status));
+    return data;
   }
-  function bind(){
-    const b=$('backupKnapp'); if(b) b.onclick=kjorAdminBackup;
-    const sb=$('sysadmKjorBackupKnapp'); if(sb) sb.onclick=kjorSysadmBackup;
-    const sl=$('sysadmOppdaterBackupListeKnapp'); if(sl) sl.onclick=lastBackupListe;
-    document.querySelectorAll('[data-restore-backup-id]').forEach(btn=>{ if(btn.dataset.boundRestore==='1') return; btn.dataset.boundRestore='1'; btn.onclick=()=>restoreBackup(btn.dataset.restoreBackupId); });
-    fyllSysadmFirmaValg(); lastBackupListe();
+
+  async function hentFirmaer(){
+    const c=await client();
+    const r=await c.from('hand_firma').select('id,navn,firma_navn,firmanavn').order('navn',{ascending:true});
+    return r.error?[]:(r.data||[]);
   }
-  document.addEventListener('click', function(e){ const btn=e.target&&e.target.closest&&e.target.closest('[data-restore-backup-id]'); if(btn){ e.preventDefault(); restoreBackup(btn.dataset.restoreBackupId); } }, true);
-  document.addEventListener('DOMContentLoaded',()=>setTimeout(bind,200)); window.addEventListener('load',()=>{setTimeout(bind,500); setTimeout(bind,2000);}); document.addEventListener('handPartialerLastet',()=>setTimeout(bind,200));
-  window.handSysadmLastBackupListe=lastBackupListe; window.handKjorSysadmBackup=kjorSysadmBackup; window.backup=kjorAdminBackup; window.handRestoreBackup=restoreBackup;
+  const navn=f=>f?.navn||f?.firma_navn||f?.firmanavn||f?.id||'Firma';
+
+  async function fyllFirma(){
+    const s=$('sysadmBackupFirmaValg');
+    if(!s||!erSys()) return;
+    const old=s.value;
+    s.innerHTML='<option value="">Velg firma</option>';
+    (await hentFirmaer()).forEach(f=>s.insertAdjacentHTML('beforeend','<option value="'+esc(f.id)+'">'+esc(navn(f))+'</option>'));
+    if([...s.options].some(o=>o.value===old)) s.value=old;
+  }
+
+  function size(n){
+    if(!n)return '–';
+    const u=['B','KB','MB','GB']; let i=0,v=Number(n);
+    while(v>=1024&&i<u.length-1){v/=1024;i++;}
+    return v.toFixed(i?1:0)+' '+u[i];
+  }
+
+  async function lastBackupListe(){
+    if(listeKjorer) return;
+    const sys=erSys(), target=$(sys?'sysadmBackupListe':'backupListe'), mid=sys?'sysadmBackupMelding':'backupMelding';
+    if(!target) return;
+    listeKjorer=true;
+    try{
+      melding(mid,'Henter backup-liste...');
+      const selected=sys?String($('sysadmBackupFirmaValg')?.value||''):firmaId();
+      const data=await edge('list-handverker-backups',{firma_id:selected});
+      const rows=data.backups||[];
+      target.innerHTML='<div style="overflow:auto"><table class="bil-tabell" style="width:100%;border-collapse:collapse"><thead><tr><th>Dato</th><th>Type</th><th>Størrelse</th><th>Handling</th></tr></thead><tbody>'+(
+        rows.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString('no-NO'))+'</td><td>'+esc(x.type||'backup')+'</td><td>'+esc(size(x.size))+'</td><td><button type="button" class="secondary" data-safe-restore="'+esc(x.path)+'">Restore firma</button></td></tr>').join('')||'<tr><td colspan="4">Ingen backuper funnet.</td></tr>'
+      )+'</tbody></table></div>';
+      melding(mid,'');
+    }catch(e){
+      melding(mid,'Kunne ikke hente backup-liste: '+e.message,true);
+    }finally{
+      listeKjorer=false;
+    }
+  }
+
+  async function lagBackup(){
+    const sys=erSys(), mid=sys?'sysadmBackupMelding':'backupMelding';
+    try{
+      melding(mid,'Tar full backup av alle firmaer...');
+      const d=await edge('auto-handverker-backup',{source:'manual'});
+      melding(mid,'Backup lagret: '+d.path);
+      await lastBackupListe();
+    }catch(e){ melding(mid,'Backup feilet: '+e.message,true); }
+  }
+
+  async function restore(path){
+    const selected=erSys()?String($('sysadmBackupFirmaValg')?.value||''):firmaId();
+    if(!selected){ alert('Velg firma først.'); return; }
+    const text=prompt('Restore legger tilbake data for valgt firma. Andre firma berøres ikke.\n\nSkriv: RESTORE '+selected);
+    if(text!=='RESTORE '+selected) return;
+    const mid=erSys()?'sysadmBackupMelding':'backupMelding';
+    try{
+      melding(mid,'Restore pågår. Ikke lukk siden...');
+      const d=await edge('restore-handverker-backup',{path:path,firma_id:selected,confirm:text});
+      melding(mid,'Restore ferdig. Pre-restore-logg: '+(d.pre_restore_path||'opprettet'));
+      alert('Restore ferdig for valgt firma.');
+    }catch(e){ melding(mid,'Restore feilet: '+e.message,true); }
+  }
+
+  function bindAuthRetry(){
+    if(authListenerBound) return;
+    const c=window.supabaseClient;
+    if(!c?.auth?.onAuthStateChange) return;
+    authListenerBound=true;
+    c.auth.onAuthStateChange((event,session)=>{
+      if(session?.access_token && ['SIGNED_IN','TOKEN_REFRESHED','INITIAL_SESSION'].includes(event)){
+        clearTimeout(bindTimer);
+        bindTimer=setTimeout(()=>{ bind().catch(()=>{}); },150);
+      }
+    });
+  }
+
+  async function bind(){
+    const c=await client().catch(()=>null);
+    if(!c) return;
+    bindAuthRetry();
+    if($('backupKnapp')) $('backupKnapp').onclick=lagBackup;
+    if($('sysadmKjorBackupKnapp')) $('sysadmKjorBackupKnapp').onclick=lagBackup;
+    if($('sysadmOppdaterBackupListeKnapp')) $('sysadmOppdaterBackupListeKnapp').onclick=lastBackupListe;
+    if($('sysadmBackupFirmaValg')) $('sysadmBackupFirmaValg').onchange=lastBackupListe;
+    await fyllFirma();
+    await lastBackupListe();
+  }
+
+  document.addEventListener('click',e=>{
+    const b=e.target.closest&&e.target.closest('[data-safe-restore]');
+    if(b){ e.preventDefault(); restore(b.dataset.safeRestore); }
+  });
+  document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>bind().catch(()=>{}),300));
+  document.addEventListener('handPartialerLastet',()=>setTimeout(()=>bind().catch(()=>{}),300));
+  window.addEventListener('focus',()=>{
+    if($('backupListe')||$('sysadmBackupListe')) setTimeout(()=>lastBackupListe(),200);
+  });
+  window.handSysadmLastBackupListe=lastBackupListe;
 })();

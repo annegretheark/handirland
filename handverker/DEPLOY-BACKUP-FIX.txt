@@ -1,0 +1,20 @@
+BACKUP / RESTORE - DEPLOY
+
+Prosjekt-ref:
+fxnhkvbfjwrozauaireb
+
+1. Kjor SQL-migrasjoner mot det linkede prosjektet:
+   supabase link --project-ref fxnhkvbfjwrozauaireb
+   supabase db push
+
+2. Deploy funksjonene:
+   supabase functions deploy auto-handverker-backup --project-ref fxnhkvbfjwrozauaireb --no-verify-jwt
+   supabase functions deploy list-handverker-backups --project-ref fxnhkvbfjwrozauaireb --no-verify-jwt
+   supabase functions deploy restore-handverker-backup --project-ref fxnhkvbfjwrozauaireb --no-verify-jwt
+
+3. Kontroller secret:
+   supabase secrets list --project-ref fxnhkvbfjwrozauaireb
+
+4. Kopier webfilene til webroten. Tvangsoppdater nettleseren med Ctrl+F5.
+
+Denne versjonen venter pa at Supabase Auth-sessionen er ferdig gjenopprettet, lytter etter SIGNED_IN/TOKEN_REFRESHED, og prover token-refresh en gang ved 401.
